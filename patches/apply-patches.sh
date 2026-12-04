@@ -348,6 +348,26 @@
 #   buffers. With the cap that follow-up peaks at 30.8 GiB active+cache, wired
 #   33.5 GiB, and swap does not grow.
 #
+# 0051-qwen4-backport.patch   (BACKPORT of upstream #2897 + #2901, merged)
+#   Qwen4 / Qwen4-MoE (model types qwen4, qwen4_moe, qwen4_text,
+#   qwen4_moe_text) for Qwen/Qwen4-35B-A3B. Upstream bb224121 "Add Qwen4 and
+#   Qwen4-MoE support" and f7fcdbe3 "Fix Qwen4 checkpoint loading and n-gram
+#   memory residency", both 2026-12-04, on top of our pin 25c51dd.
+#   HOW IT WAS MADE: the five model directories (qwen4, qwen4_exp, qwen4_moe,
+#   qwen4_moe_text, qwen4_text) taken whole from f7fcdbe3 -- qwen4_exp also
+#   carries upstream's PLE-store fixes since 0.8.1 (#2843, #2853, #2856) that
+#   Qwen4 builds on -- plus bb224121's three small hunks in shared files:
+#   qwen3_5/speculative_verifier.py (norm_topk_prob), qwen3_vl/vision.py
+#   (accepted model types), prompt_utils.py (message formats). Tests left out:
+#   they conflict with our tree and need upstream's test fixtures.
+#   NOT taken: upstream's trust_remote_code gate (#2863) and the other
+#   base.py/utils.py changes since 0.8.1 -- Qwen4 does not need them.
+#   CREATES files: when mlx-vlm ships qwen4_moe, the creation check below
+#   skips this patch -- then delete it.
+#   VERIFIED 2026-12-04: worktree import, real-weight load + generation
+#   (start-mlx_qwen4.sh header), server smoke tests incl. tools and APC.
+#   The upstream suites were NOT run (no test venv on this machine).
+#
 # 0011-role-compat-developer-to-system.patch   (LOCAL, no upstream PR)
 #   Qwen3.8's chat_template accepts only system/user/assistant/tool and calls
 #   raise_exception('Unexpected message role.') on anything else -- an HTTP 500.
