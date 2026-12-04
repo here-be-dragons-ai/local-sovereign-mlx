@@ -8,13 +8,15 @@ API key, nothing leaves the machine.
 |---|---|---|---|---|
 | **Qwen3.8-27B** (dense, 4 bit) | 15.0 GiB | 32 GB and up | 17.5–41.5 t/s | `./start-mlx_qwen3.8.sh` |
 | **Kolibri 1** (Aleph Alpha, 78B-A3.5B MoE, 3/6 bit) | 32.8 GiB | 48 GB | ~70 t/s | `./start-mlx_kolibri.sh` |
+| **Qwen4-35B-A3B** (MoE, text + image, 4 bit) | 19.2 GiB, plus an 11.9 GiB n-gram table read from disk | 48 GB | 49–55 t/s | `./start-mlx_qwen4.sh` |
 | **Apertus 1.5 8B** (swiss-ai, text + image + audio, 8 bit) | 9.4 GB | 16 GB and up | 30–33 t/s | `./start-mlx_apertus.sh` |
 | **Apertus 1.5 70B** (swiss-ai, text, 3/6 bit with AWQ) | 30.4 GiB | 48 GB | ~8.7 t/s | `./start-mlx_apertus70b.sh` |
 
-Qwen3.8 and Kolibri serve on `127.0.0.1:8888`, Apertus on `:8890`, **one at a
-time** -- they do not fit into memory together. Most of this README is about
-Qwen3.8-27B, the setup's original and most-tuned model; Kolibri and Apertus
-have their own sections ([Kolibri 1](#kolibri-1), [Apertus 1.5](#apertus-15)).
+Qwen3.8, Kolibri and Qwen4 serve on `127.0.0.1:8888`, Apertus on `:8890`,
+**one at a time** -- they do not fit into memory together. Most of this README
+is about Qwen3.8-27B, the setup's original and most-tuned model; Kolibri,
+Qwen4 and Apertus have their own sections ([Kolibri 1](#kolibri-1),
+[Qwen4-35B-A3B](#qwen4-35b-a3b), [Apertus 1.5](#apertus-15)).
 
 ---
 
@@ -41,10 +43,10 @@ macOS 26.
 
 | | |
 |---|---|
-| Hardware | Apple Silicon (arm64), ≥ 32 GB unified memory; Kolibri 1: 48 GB |
+| Hardware | Apple Silicon (arm64), ≥ 32 GB unified memory; Kolibri 1: 48 GB; Qwen4: tested on 48 GB only |
 | macOS | current, with Xcode Command Line Tools (`xcode-select --install`) |
-| Disk | Qwen ~20 GB for model + drafter, Kolibri ~36 GB; plus up to 80 GB for the SSD prefix cache |
-| Network | one-off download from HuggingFace: Qwen ~15 GB, Kolibri ~35 GB |
+| Disk | Qwen ~20 GB for model + drafter, Kolibri ~36 GB, Qwen4 31 GiB for the build and 106 GiB for the bf16 release it is converted from; plus up to 80 GB for the SSD prefix cache |
+| Network | one-off download from HuggingFace: Qwen ~15 GB, Kolibri ~35 GB, Qwen4 106 GiB (the bf16 release) |
 
 Xcode.app plus the Metal toolchain is needed **only** for the optional mlx source
 build ([docs/build-mlx.md](docs/build-mlx.md)). Everything runs without it.
@@ -459,6 +461,129 @@ prompt.
 
 ---
 
+## Qwen4-35B-A3B
+
+[Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B): a
+mixture-of-experts model for text and images, Apache 2.0, with a native
+context of 1,048,576 tokens. It has 35B parameters, 3B of them active per
+token (256 experts, 8 routed and one shared), in 40 layers: ten groups of
+three Gated DeltaNet layers and one sparse-attention layer. It also has a
+27-layer vision tower and a 20.5B-parameter n-gram embedding table (PLE),
+which is read by row lookup and never multiplied. The release also carries a
+2B multi-token-prediction head; the model loader drops it.
+
+**Model code.** mlx-vlm 0.8.1 has no `qwen4_moe`. Patch `0051` backports
+upstream `#2897` and `#2901` (both merged on 2026-12-04) onto our pin, without
+their tests. Run `./patches/apply-patches.sh` after every reinstall of
+mlx-vlm; the start script refuses to start without the patch. Once the pinned
+mlx-vlm ships `qwen4_moe`, the apply script skips `0051` and says so, and the
+patch file can be deleted.
+
+**Checkpoint.** No converted build is published and `install-prereqs.sh`
+does not cover this model. The build is made locally from the bf16 release
+(106 GiB). The three steps are recorded in the header of `start-mlx_qwen4.sh`;
+a conversion script is not in the repository yet.
+
+1. A hard-linked view of the release that uses the plain Hugging Face
+   tokenizer and Jinja template from the release's `tokenizer-compat/`. The
+   release's main tokenizer is remote code (`tokenization_qwen4.py`) and is
+   never run here.
+2. Conversion with the model's own quantization predicate: affine 4 bit with
+   group size 64, the router gates 8 bit, and the PLE table forced to affine
+   4 bit with group size 32, which is the only affine layout the external PLE
+   store reads.
+3. `ple_storage.prepare_external_ple_model(full, view)` writes a second
+   directory of hard links without the PLE tensors, plus a `ple-store.json`
+   that points into the full build.
+
+The result is `Qwen4-35B-A3B-MLX-4bit-full` (31 GiB) and the view
+`Qwen4-35B-A3B-MLX-4bit`, which is what the server loads. The view reads its
+PLE rows from the shards of the full build, so do not delete that one.
+Conversion took 42 s with a peak of 34 GB.
+
+**Memory.** 19.2 GiB of weights are active after load. The PLE table
+(11.9 GiB) stays in the page cache and is read through mmap, so it does not
+count towards the Metal working set. The KV cache costs ~20 KiB per token in
+f16 (ten sparse-attention layers with two KV heads each); 64k tokens are
+~1.3 GiB. Over a session that included a cold 62k prompt, mlx's peak was
+27.2 GiB of a 40 GiB working set.
+
+**Speed** (M5 Pro / 48 GB on mains power, mlx-vlm 0.8.1 with `0051`, mlx
+0.32.4). These figures come from the server log of the first session on
+2026-12-04, one request per row, and are not a timing series:
+
+| context | prefill, cold | first token, cold | first token, APC hit |
+|---|---|---|---|
+| 5k | 1240 t/s | 4.1 s | |
+| 20k | 990 t/s | 20.6 s | 0.3 s |
+| 38k | 1230 t/s | 30.9 s | 0.4 s |
+| 62k | 1110 t/s | 56.6 s | 1.5 s |
+
+Decode ran at 49–55 t/s on twelve replies of 105 to 392 tokens, all below
+6k tokens of context. At 38k and 62k the log only holds replies of 9 and 10
+tokens (41 and 29–33 t/s), which is too short to quote as a rate. A decode
+series over the context length has not been measured yet.
+
+**Reasoning.** The template thinks by default, at effort `high`. It accepts
+`reasoning_effort` `xhigh`, `high`, `low` and `off` and nothing else:
+`medium` or `minimal` raise inside the template and the server answers
+HTTP 500, so a client has to map its own levels onto these four. A request
+without the field thinks at `high`. `preserve_thinking` defaults to true:
+earlier turns keep their reasoning, the prompt prefix stays stable and
+follow-up turns hit the prefix cache.
+
+**Sampling** per the model card: `temperature 1.0`, `top_p 0.95`, `top_k 20`
+when thinking; `temperature 0.7`, `top_p 0.80`, `top_k 20`,
+`presence_penalty 1.5` with thinking off.
+
+| variable | default | effect |
+|---|---|---|
+| `MODEL_ALIAS` | `Qwen4-35B-A3B-local` | **must** match the model name in the request |
+| `ENABLE_APC` / `APC_ENTRIES` | `1` / `4` | prefix cache, snapshots kept warm (~1.3 GiB each at 64k) |
+| `APC_DISK_MAX_GB` | `10` | SSD tier cap |
+| `APC_SYSTEM_RAM` | `0` | patch `0016`: APC admission budgets against the Metal working set; `1` restores upstream |
+| `MLX_CACHE_LIMIT_GB` | `2` | cap on mlx's cache of freed buffers; empty = mlx default |
+| `THINKING_BUDGET` | empty | no cap on reasoning tokens |
+| `KV_BITS` | empty (f16) | the KV cache is small; not needed |
+| `PREFILL_STEP` | `2048` | |
+| `WARMUP` / `WARMUP_TOKENS` | `1` / `4500` | one throwaway prompt right after start |
+| `BIND_HOST` / `PORT` | `127.0.0.1` / `8888` | |
+| `STATE_DIR` | `~/.mlx-qwen4` | log and SSD prefix cache |
+
+**Client configuration:**
+
+```yaml
+model:
+  default: Qwen4-35B-A3B-local
+  base_url: http://localhost:8888/v1
+  api_key: sk-local
+  context_length: 65536
+  max_tokens: 16384
+  extra_body:
+    reasoning_effort: high    # xhigh | high | low | off
+```
+
+`context_length` 65536 is what has been run here (a 62k prompt, cold and as a
+follow-up turn). Anything beyond that is untested on this machine.
+
+**What has not been checked.**
+
+- Quality compared with the bf16 release: no KL figures and no benchmark
+  yet. `measure-quality.py` has no profile for this architecture.
+- The upstream test suites of `#2897` and `#2901` were not run with the
+  backport. The import, a load with real weights, generation, and server
+  smoke tests with tool calls and the prefix cache were verified.
+- No check of image input is recorded.
+- The `tokenizer-compat` tokenizer does not distinguish control tokens from
+  the same characters in ordinary text. `<think>`, `<|im_end|>` or `<tool_call>` inside
+  a user message or a tool result become control-token IDs (checked on
+  2026-12-04 with the build's `tokenizer.json`). According to the model card
+  the reference encoder tokenizes them as plain text. This matters for agent
+  work on files that contain such strings, like chat templates or server
+  logs.
+
+---
+
 ## Apertus 1.5
 
 [swiss-ai/Apertus-v1.5-8B](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) and
@@ -503,12 +628,26 @@ Time to first token is still to be measured on stable mains power.
 
 ## Patches
 
-Eight patches against `site-packages`, applied by `patches/apply-patches.sh`
+Nine patches against `site-packages`, applied by `patches/apply-patches.sh`
 (idempotent, `--check` / `--revert`). **They vanish on every
 `pip install -U mlx-vlm`** -- run it again afterwards.
 
-All eight are **local work** for Qwen3.8-27B; no foreign PR is carried since
-2026-10-29.
+Eight are **local work** for Qwen3.8-27B. The ninth, `0051`, is a backport of
+merged upstream work for Qwen4 and goes away with the first pinned release
+that contains it. No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-04 (mlx-vlm unchanged at `25c51dd`):
+
+- **`0051` is new.** Qwen4 and Qwen4-MoE from upstream `bb224121` (`#2897`)
+  and `f7fcdbe3` (`#2901`): the five model directories taken whole, three
+  small hunks in shared files (`qwen3_5/speculative_verifier.py`,
+  `qwen3_vl/vision.py`, `prompt_utils.py`) and no tests. Upstream's
+  `trust_remote_code` gate (`#2863`) and the other `base.py` / `utils.py`
+  changes since `0.8.1` are not taken. The patch creates files, so the apply
+  script skips it as soon as mlx-vlm ships `qwen4_moe` itself. Verified by
+  import, a load with real weights, generation and server smoke tests; the
+  upstream suites were not run with it. See
+  [Qwen4-35B-A3B](#qwen4-35b-a3b).
 
 What changed on 2026-11-21 (mlx-vlm unchanged at `0dad872`):
 
@@ -713,7 +852,7 @@ curl -s localhost:8888/metrics | python3 -m json.tool | rg "stored_tokens|restor
 # APC disk tier, per namespace
 du -sh ~/.mlx-qwen38/apc/*/
 
-# Kolibri: same commands, log and APC under ~/.mlx-kolibri
+# Kolibri and Qwen4: same commands, log and APC under ~/.mlx-kolibri and ~/.mlx-qwen4
 
 # Did the machine fall asleep mid-request?
 pmset -g log | grep -E "Entering Sleep state|Wake Requests" | tail -5
@@ -725,7 +864,7 @@ pmset -g log | grep -E "Entering Sleep state|Wake Requests" | tail -5
 | `cached_tokens=0` from the first short prompt onwards, `memory_skips` rising | a downgrade to the `0.7.1` **tag** (upstream #2259) -- needs `0.7.2`, see above |
 | `cached_tokens=1` on large prompts | mlx-vlm < 0.6.14 (short-prompt bug, PR #1901) |
 | HTTP 401 / HF download on a request | model name ≠ alias symlink |
-| HTTP 500 on every request | `reasoning_effort` outside the accepted set |
+| HTTP 500 on every request | `reasoning_effort` outside the accepted set (Qwen4: only `xhigh`, `high`, `low`, `off`) |
 | `[METAL] Insufficient Memory` | context over budget → lower `context_length` or set `KV_BITS=8` |
 | `APC_ENTRIES N -> capped to M` | `context_length` too high for the working set |
 
@@ -762,6 +901,7 @@ clear the SSD tier, and only then touch `APC_ENTRIES` or `context_length`.
 | `start-mlx_qwen3.8.sh` | Qwen3.8-27B server start, profiles, live budget calculation |
 | `start-mlx_kolibri.sh` | Kolibri 1 server start |
 | `chat-kolibri.sh` | Kolibri 1 terminal chat, no server |
+| `start-mlx_qwen4.sh` | Qwen4-35B-A3B server start; needs patch `0051` and the locally built checkpoint (build steps in its header) |
 | `convert-kolibri.py` | Kolibri 1 FP8 release → mixed 3/6-bit MLX checkpoint |
 | `kolibri1/` | our Kolibri 1 model package (formerly patch `0050`), loaded by the conversion and quality tools in place of mlx-vlm's |
 | `measure-quality.py` | quantization loss of a build vs its original, layer-streamed: KL distribution, noise floor, multiple choice with equivalence tests (profiles `kolibri`, `apertus`) |
@@ -792,7 +932,8 @@ clear the SSD tier, and only then touch `APC_ENTRIES` or `context_length`.
 ## Where the numbers come from
 
 All values marked "measured" come from an **M5 Pro / 48 GB** machine (mlx-vlm
-0.6.13/0.6.15, Qwen3.8-27B-4bit, `temperature=0`; Kolibri 1 with mlx-vlm 0.7.4). The memory calculation is
+0.6.13/0.6.15, Qwen3.8-27B-4bit, `temperature=0`; Kolibri 1 with mlx-vlm 0.7.4;
+Qwen4 with mlx-vlm 0.8.1 and patch `0051`, from the log of one server session). The memory calculation is
 arithmetic from `config.json` and the file sizes and holds on any machine; the
 throughput figures for 32 GB are estimates scaled via memory bandwidth, and
 marked as such.
