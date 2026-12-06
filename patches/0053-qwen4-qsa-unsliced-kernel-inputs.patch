@@ -1,0 +1,81 @@
+diff --git a/mlx_vlm/models/qwen4_exp/qsa_kernel.py b/mlx_vlm/models/qwen4_exp/qsa_kernel.py
+--- a/mlx_vlm/models/qwen4_exp/qsa_kernel.py
++++ b/mlx_vlm/models/qwen4_exp/qsa_kernel.py
+@@ -1,5 +1,6 @@
+ """Indexed sparse attention kernel for Qwen Sparse Attention (QSA)."""
+ 
++import os
+ from enum import Enum
+ from functools import lru_cache
+ from typing import Callable, Optional
+@@ -7,6 +8,10 @@
+ import mlx.core as mx
+ 
+ from ..base import scaled_dot_product_attention
++from ..cache import BatchKVCache, KVCache
++
++# Local: QWEN4_QSA_UNSLICED=0 restores the sliced (copying) kernel inputs.
++_UNSLICED_KERNEL_INPUTS = os.environ.get("QWEN4_QSA_UNSLICED", "1") != "0"
+ 
+ 
+ class QSAExecutionPlan(str, Enum):
+@@ -344,8 +349,51 @@
+         output_shapes=[queries.shape],
+         output_dtypes=[queries.dtype],
+     )[0]
++
+ 
++def _cache_buffers(cache, keys: mx.array, values: mx.array):
++    """The cache's own key/value buffers when *keys*/*values* are prefixes of them.
+ 
++    ``update_and_fetch`` returns ``self.keys[..., :n, :]``. With more than one
++    KV head that prefix is not contiguous in memory, so ``mx.contiguous`` in
++    ``qsa_sparse_attention`` copies the whole context on every call: O(context)
++    per decode step and layer, for an attention that reads 2048 tokens. The
++    kernel finds a row through ``k_size`` and never reads at or past
++    ``query_end``, so the unsliced buffer serves it just as well. Only the row
++    stride changes; the values read are the same.
++    """
++    if not _UNSLICED_KERNEL_INPUTS or cache is None:
++        return keys, values
++    store = getattr(cache, "kv_cache", cache)
++    # Only the two caches whose fetch is known to be that prefix.
++    if getattr(type(store), "update_and_fetch", None) not in (
++        KVCache.update_and_fetch,
++        BatchKVCache.update_and_fetch,
++    ):
++        return keys, values
++    full_keys = getattr(store, "keys", None)
++    full_values = getattr(store, "values", None)
++    length = getattr(store, "_idx", None)
++    if length is None:
++        length = getattr(store, "offset", None)
++    if (
++        not isinstance(full_keys, mx.array)
++        or not isinstance(full_values, mx.array)
++        or not isinstance(length, int)
++        or length != keys.shape[2]
++        or full_keys.ndim != 4
++        or full_keys.shape[2] <= length
++        or full_keys.shape[:2] != keys.shape[:2]
++        or full_keys.shape[3] != keys.shape[3]
++        or full_values.shape != full_keys.shape
++        or values.shape != keys.shape
++        or full_keys.dtype != keys.dtype
++        or full_values.dtype != values.dtype
++    ):
++        return keys, values
++    return full_keys, full_values
++
++
+ def dispatch_qsa_attention(
+     queries: mx.array,
+     keys: mx.array,
+@@ -374,6 +422,7 @@
+         allow_sparse_decode=allow_sparse_decode,
+     )
+     if plan is QSAExecutionPlan.INDEXED_SPARSE_PREFILL:
++        keys, values = _cache_buffers(cache, keys, values)
+         return qsa_sparse_attention(
+             queries,
+             keys,

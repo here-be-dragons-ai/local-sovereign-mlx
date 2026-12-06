@@ -204,13 +204,18 @@ if [[ "$WARMUP" == "1" ]]; then
 import json, sys, time, urllib.request
 
 base, model, tokens = sys.argv[1], sys.argv[2], int(sys.argv[3])
+# Wait for the MODEL, not for the port: the server answers /v1/models while it
+# still loads, and a chat request in that window gets HTTP 503 (three of four
+# starts on 2026-12-04 logged "warmup: failed" for that reason).
+health = base.rsplit("/v1", 1)[0] + "/health"
 deadline = time.time() + 900
 while time.time() < deadline:
     try:
-        urllib.request.urlopen(f"{base}/models", timeout=5)
-        break
+        if json.load(urllib.request.urlopen(health, timeout=5)).get("model_ready"):
+            break
     except Exception:
-        time.sleep(2)
+        pass
+    time.sleep(2)
 else:
     print("warmup: server not ready after 900 s, skipped", flush=True)
     sys.exit(0)

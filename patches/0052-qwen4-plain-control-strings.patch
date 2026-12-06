@@ -1,0 +1,227 @@
+diff --git a/mlx_vlm/models/qwen4/data_marker.py b/mlx_vlm/models/qwen4/data_marker.py
+new file mode 100644
+--- /dev/null
++++ b/mlx_vlm/models/qwen4/data_marker.py
+@@ -0,0 +1,192 @@
++"""Keep control-token strings in message data from becoming control tokens.
++
++Qwen4's reference encoder (encoding_qwen4.py in the release) tokenizes message
++data -- content, reasoning, tool-call bodies, tool schemas -- with special
++tokens switched off: "<think>" or "<|im_end|>" inside a tool result is ordinary
++text there. The Jinja template in tokenizer-compat renders one flat string
++instead, and tokenizing that string turns every such substring into the control
++token itself. The template's own header calls this out ("no anti-injection").
++
++This module closes that gap for the flat-string path. Its two halves only work
++together:
++
++  mark    Before the template is rendered, every control string inside message
++          data gets DATA_MARK inserted after its first character. The
++          tokenizer's added-token matcher no longer recognizes it.
++  unmark  A Replace normalizer on the tokenizer removes DATA_MARK again. Added
++          tokens are matched on the raw text, before normalization, so what
++          the BPE model then sees is the original characters as plain text.
++
++Text without control strings is not touched, and neither is anything the
++template itself writes, so the tokens of an ordinary prompt do not change.
++
++DATA_MARK is U+FDD0, a Unicode noncharacter reserved for process-internal use.
++Should it occur in incoming data, it is dropped there.
++
++Set QWEN4_PLAIN_CONTROL_STRINGS=0 to switch the whole mechanism off.
++"""
++
++import os
++import re
++from typing import Any, Optional
++
++DATA_MARK = "\ufdd0"
++
++_ENV = "QWEN4_PLAIN_CONTROL_STRINGS"
++_PATTERN_ATTR = "_qwen4_control_string_pattern"
++
++
++def enabled() -> bool:
++    return os.environ.get(_ENV, "1") != "0"
++
++
++def install(tokenizer) -> bool:
++    """Make *tokenizer* drop DATA_MARK. Returns whether marking is active.
++
++    Refuses, and leaves the tokenizer as it was, whenever the precondition of
++    the scheme cannot be shown: no `tokenizers` backend, an added token that is
++    matched after normalization, or a failed self-test.
++    """
++    if not enabled():
++        return False
++    if pattern_for(tokenizer) is not None:
++        return True
++
++    backend = getattr(tokenizer, "_tokenizer", None)
++    if backend is None or not hasattr(backend, "get_added_tokens_decoder"):
++        return False
++    try:
++        from tokenizers import normalizers
++    except ImportError:
++        return False
++
++    added = backend.get_added_tokens_decoder()
++    strings = sorted({token.content for token in added.values()}, key=len, reverse=True)
++    if not strings or any(len(s) < 2 for s in strings):
++        return False
++    if any(token.normalized for token in added.values()):
++        # Such a token is matched after the normalizer ran, i.e. after the
++        # mark is gone again.
++        return False
++
++    pattern = re.compile("|".join(re.escape(s) for s in strings))
++    previous = backend.normalizer
++    strip = normalizers.Replace(DATA_MARK, "")
++    backend.normalizer = (
++        strip if previous is None else normalizers.Sequence([previous, strip])
++    )
++
++    # Self-test: marked control strings must come out as plain text, and the
++    # unmarked ones must still be single control tokens.
++    added_ids = set(added)
++    probe = " ".join(strings)
++    marked = backend.encode(protect_text(probe, pattern), add_special_tokens=False)
++    plain = backend.encode(probe, add_special_tokens=False)
++    if any(i in added_ids for i in marked.ids) or sum(
++        i in added_ids for i in plain.ids
++    ) != len(strings):
++        backend.normalizer = previous
++        return False
++
++    setattr(tokenizer, _PATTERN_ATTR, pattern)
++    return True
++
++
++def pattern_for(tokenizer) -> Optional[re.Pattern]:
++    """The control-string pattern of a tokenizer prepared by install(), else None."""
++    return getattr(tokenizer, _PATTERN_ATTR, None)
++
++
++def protect_text(text: str, pattern: re.Pattern) -> str:
++    if DATA_MARK in text:
++        text = text.replace(DATA_MARK, "")
++    while True:
++        # A marked occurrence no longer matches, so a second pass only finds
++        # occurrences that overlapped one from the pass before.
++        marked = pattern.sub(
++            lambda m: m.group(0)[0] + DATA_MARK + m.group(0)[1:], text
++        )
++        if marked == text:
++            return text
++        text = marked
++
++
++def protect(value: Any, pattern: re.Pattern) -> Any:
++    """Protect every string in JSON-like data, dictionary keys included."""
++    if isinstance(value, str):
++        return protect_text(value, pattern)
++    if isinstance(value, dict):
++        return {
++            (protect_text(k, pattern) if isinstance(k, str) else k): protect(v, pattern)
++            for k, v in value.items()
++        }
++    if isinstance(value, (list, tuple)):
++        return [protect(v, pattern) for v in value]
++    return value
++
++
++def _protect_content(content: Any, pattern: re.Pattern) -> Any:
++    if isinstance(content, str):
++        return protect_text(content, pattern)
++    if isinstance(content, (list, tuple)):
++        parts = []
++        for part in content:
++            if isinstance(part, str):
++                parts.append(protect_text(part, pattern))
++            elif isinstance(part, dict) and isinstance(part.get("text"), str):
++                # Text parts only: image, video and audio parts stay as they
++                # are, the template writes their control tokens.
++                part = dict(part)
++                part["text"] = protect_text(part["text"], pattern)
++                parts.append(part)
++            else:
++                parts.append(part)
++        return parts
++    if content is None:
++        return None
++    return protect(content, pattern)
++
++
++def _protect_tool_call(call: Any, pattern: re.Pattern) -> Any:
++    if not isinstance(call, dict):
++        return call
++    call = dict(call)
++    function = call.get("function")
++    target = dict(function) if isinstance(function, dict) else call
++    for key in ("name", "arguments"):
++        if key in target:
++            target[key] = protect(target[key], pattern)
++    if isinstance(function, dict):
++        call["function"] = target
++    return call
++
++
++def protect_messages(messages: Any, pattern: re.Pattern) -> Any:
++    """A copy of *messages* whose data fields carry no live control strings.
++
++    Covered are the fields the reference encoder treats as data: content of
++    every role, reasoning, and name and arguments of tool calls. Roles, ids and
++    media parts are left alone.
++    """
++    if not isinstance(messages, (list, tuple)):
++        return messages
++    out = []
++    for message in messages:
++        if isinstance(message, (list, tuple)):  # a batch of conversations
++            out.append(protect_messages(message, pattern))
++            continue
++        if not isinstance(message, dict):
++            out.append(message)
++            continue
++        message = dict(message)
++        if "content" in message:
++            message["content"] = _protect_content(message["content"], pattern)
++        for key in ("reasoning_content", "reasoning"):
++            if key in message:
++                message[key] = _protect_content(message[key], pattern)
++        if message.get("tool_calls"):
++            message["tool_calls"] = [
++                _protect_tool_call(call, pattern) for call in message["tool_calls"]
++            ]
++        out.append(message)
++    return out
+diff --git a/mlx_vlm/models/qwen4/processing_qwen4.py b/mlx_vlm/models/qwen4/processing_qwen4.py
+--- a/mlx_vlm/models/qwen4/processing_qwen4.py
++++ b/mlx_vlm/models/qwen4/processing_qwen4.py
+@@ -2,6 +2,7 @@
+ 
+ from ..base import load_chat_template
+ from ..qwen3_vl.processing_qwen3_vl import Qwen3VLProcessor
++from . import data_marker
+ 
+ 
+ class Qwen4Processor(Qwen3VLProcessor):
+@@ -16,4 +17,18 @@
+                 Path(pretrained_model_name_or_path) / "tokenizer-compat",
+             )
+             processor.chat_template = processor.tokenizer.chat_template
++        # Local: control strings inside message data stay plain text.
++        data_marker.install(processor.tokenizer)
+         return processor
++
++    def apply_chat_template(
++        self, conversation, chat_template=None, tools=None, **kwargs
++    ):
++        pattern = data_marker.pattern_for(self.tokenizer)
++        if pattern is not None:
++            conversation = data_marker.protect_messages(conversation, pattern)
++            if tools:
++                tools = data_marker.protect(tools, pattern)
++        return super().apply_chat_template(
++            conversation, chat_template=chat_template, tools=tools, **kwargs
++        )

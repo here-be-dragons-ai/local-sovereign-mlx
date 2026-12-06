@@ -368,6 +368,83 @@
 #   (start-mlx_qwen4.sh header), server smoke tests incl. tools and APC.
 #   The upstream suites were NOT run (no test venv on this machine).
 #
+# 0052-qwen4-plain-control-strings.patch   (LOCAL, no upstream PR; on top of 0051)
+#   Control strings inside message data stay plain text. Qwen4's reference
+#   encoder (encoding_qwen4.py, remote code, never run here) tokenizes content,
+#   reasoning, tool-call bodies and tool schemas with special tokens switched
+#   off. mlx-vlm renders the Jinja template of tokenizer-compat/ to one string
+#   and tokenizes that, so "<think>", "<|im_end|>" or "<tool_call>" inside a
+#   tool result became the control tokens themselves; the template's header
+#   says so ("no anti-injection"). An agent that reads a chat template, a
+#   server log or this file got a turn boundary in the middle of its tool
+#   result. 12 of 88 text files of this repository contain such strings.
+#   HOW: models/qwen4/data_marker.py. Before rendering, Qwen4Processor puts
+#   U+FDD0 (a Unicode noncharacter) after the first character of every control
+#   string in the data fields, which hides it from the tokenizer's added-token
+#   matcher. A Replace normalizer on the tokenizer removes the mark again;
+#   added tokens are matched before normalization, so BPE sees the original
+#   characters as text. Prompts without such strings tokenize as before.
+#   install() refuses, and leaves the tokenizer alone, if its self-test fails.
+#   ROLLBACK: QWEN4_PLAIN_CONTROL_STRINGS=0 in the server's environment.
+#   VERIFIED 2026-12-04, without weights: the example of the release's
+#   README-tokenizer.md now gives the reference encoder's 36 token ids (stock
+#   tokenization differs); a tool conversation without control strings gives
+#   the ids of the untouched tokenizer; with hostile strings in every data
+#   field the prompt carries the template's 20 control tokens instead of 111;
+#   88 repository files as user content match "plain BPE between two template
+#   control tokens". On the server: the 30k greedy fingerprint is unchanged,
+#   and a user line with four control strings costs 67 prompt tokens, not 60.
+#   NOT COVERED: (1) Output. The server splits reasoning from content, and
+#   parses tool calls, on the decoded TEXT. A model that now reads "</think>"
+#   as text can also write it as text, and the splitter cuts there (seen in
+#   the smoke test: the rest of the reasoning landed in content). (2) Segment
+#   boundaries. The reference encoder tokenizes every data field on its own;
+#   a flat string lets BPE merge across the edge, e.g. a tool result's last
+#   "\n" with the template's "\n". Ids there still differ from training.
+#   CREATES a file and changes one that 0051 creates: when mlx-vlm ships
+#   qwen4_moe and 0051 goes, check that the hunk in processing_qwen4.py still
+#   applies.
+#
+# 0053-qwen4-qsa-unsliced-kernel-inputs.patch   (LOCAL, no upstream PR; on top of 0051)
+#   Decode no longer copies the whole KV cache on every step. Qwen4's sparse
+#   attention reads 2048 selected tokens whatever the context length, but the
+#   decode rate fell in a straight line with the context: warm, 300 tokens,
+#   71 t/s at 1k, 53 at 20k, 44 at 40k, 37 at 62k, and 26 / 22 t/s on a
+#   follow-up turn at 96k / 128k. That is 0.2 ms more per token for every
+#   1000 tokens of context.
+#   CAUSE: KVCache.update_and_fetch returns self.keys[..., :n, :], a prefix
+#   of a buffer that grows in steps of 256. With two KV heads that prefix is
+#   not contiguous, and qsa_sparse_attention calls mx.contiguous() on it: a
+#   copy of all keys and all values, in each of the ten attention layers, for
+#   every generated token. Measured on synthetic arrays of the model's shape:
+#   the kernel takes 0.19-0.25 ms per layer on a contiguous array at any
+#   length, and 0.70 / 1.19 / 2.17 ms on the slice at 20k / 62k / 128k.
+#   HOW: dispatch_qsa_attention hands the kernel the cache's own buffers
+#   (_cache_buffers). The kernel finds a row through k_size, which becomes the
+#   buffer's capacity, and it never reads at or past query_end, so it reads
+#   the same values at the same places. Applies only to KVCache and
+#   BatchKVCache, and only while the buffer is longer than its content; a
+#   prefill step that fills the buffer exactly goes the old way.
+#   ROLLBACK: QWEN4_QSA_UNSLICED=0 in the server's environment.
+#   VERIFIED 2026-12-04: attention output bit-identical on synthetic caches
+#   (KVCache and BatchKVCache, 9k and 62k, three decode steps each); greedy
+#   text at 30k identical with and without (hash 87fdbc8dedc5, cold and warm).
+#   MEASURED (M5 Pro / 48 GB, mains, mlx 0.32.4; warm = exact-APC hit, cold =
+#   decode right after the prefill; 300 tokens, two pairs each; before -> after):
+#     context    warm t/s        cold t/s
+#     1k         71 -> 69        58-61 -> 55-61
+#     20k        53 -> 62        45-48 -> 52
+#     40k        44 -> 60        36-38 -> 48-51
+#     62k        37 -> 56        33-34 -> 48-49
+#     96k        follow-up turn  26 -> 42
+#     128k       follow-up turn  22 -> 39
+#   What is left of the slope is mostly the indexer: update_indexer appends to
+#   index_keys by concatenation on every step (0.27 ms per layer at 62k).
+#   NOT RE-MEASURED after the change: the prefill. It is slower in the "after"
+#   run from 62k up (52.9 -> 60.7 s for a cold 62k prompt), on a machine that
+#   had been under load for twenty minutes; the patch leaves a prefill step
+#   that fills the buffer exactly on the old path. See the A/B below.
+#
 # 0011-role-compat-developer-to-system.patch   (LOCAL, no upstream PR)
 #   Qwen3.8's chat_template accepts only system/user/assistant/tool and calls
 #   raise_exception('Unexpected message role.') on anything else -- an HTTP 500.
