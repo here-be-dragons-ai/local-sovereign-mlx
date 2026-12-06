@@ -8,8 +8,9 @@
 # embedding / lm_head 6 bit, router bf16. 3.61 bits per weight, 31.6 GiB.
 # mlx-vlm has no kolibri1_1. The build brings its model code (kolibri1_1.py,
 # "model_file" in config.json; from kolibri1_1/ in this repository), which
-# mlx-vlm 0.8.0 loads as it is. See kolibri1_1/language.py for what differs
-# from Kolibri 1: sparse attention, K/V sharing, a dense prefix.
+# mlx-vlm loads since 0.8.0 (since 0.8.2 only with MLX_TRUST_REMOTE_CODE,
+# set below). See kolibri1_1/language.py for what differs from Kolibri 1:
+# sparse attention, K/V sharing, a dense prefix.
 # While loading, the log shows one line
 #   ERROR - Model type kolibri1_1 not supported. Error: No module named ...
 # That is mlx-vlm asking its own model registry for an image processor
@@ -106,6 +107,12 @@ _MODEL_FILE=$("$VENV_PY" -c "import json,sys;print(json.load(open(sys.argv[1])).
   echo "       ./install-prereqs.sh" >&2
   exit 1
 }
+# Since mlx-vlm 0.8.2 (#2863) a checkpoint's model_file is imported only with
+# trust_remote_code; without it the load fails with "requires importing and
+# running a custom module". The code is ours (kolibri1_1/ in this repository,
+# copied into the build by convert-kolibri.py), so the server trusts it. The server reads
+# the flag from this variable; older mlx-vlm ignores it.
+export MLX_TRUST_REMOTE_CODE=true
 
 _WIRED_MB=$(sysctl -n iogpu.wired_limit_mb 2>/dev/null || echo 0)
 if (( _WIRED_MB < 40960 )); then

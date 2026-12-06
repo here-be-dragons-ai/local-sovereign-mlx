@@ -89,19 +89,20 @@ self-test → patches → model + drafter → `~/.mlx-qwen38/{logs,apc}`
 
 Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 
-**Pinned, verified state (2026-11-25):** `mlx 0.32.4`, `mlx-lm 0.31.3`,
-**`mlx-vlm` 0.8.1 + Apertus 1.5, @ `25c51dd`** (reports `0.8.1`), `transformers 5.15.1`,
+**Pinned, verified state (2026-12-06):** `mlx 0.32.4`, `mlx-lm 0.31.3`,
+**`mlx-vlm` 0.8.3 + Apertus 1.5, @ `f724b3c`** (reports `0.8.3`), `transformers 5.15.1`,
 `numpy 2.5.2`, `huggingface-hub 1.27.0`, `pillow 12.3.0`, Python 3.12.
 
-> `25c51dd` is the **`v0.8.1` release** plus the three Apertus 1.5 commits,
-> branch `apertus1p5-on-v0.8.1` of our fork
-> [here-be-dragons-ai/mlx-vlm](https://github.com/here-be-dragons-ai/mlx-vlm/tree/apertus1p5-on-v0.8.1)
+> `f724b3c` is the **`v0.8.3` release** plus the three Apertus 1.5 commits,
+> branch `apertus1p5-on-v0.8.3` of our fork
+> [here-be-dragons-ai/mlx-vlm](https://github.com/here-be-dragons-ai/mlx-vlm/tree/apertus1p5-on-v0.8.3)
 > (upstream now lives at `Neywa-Labs/mlx-vlm`).
 > They touch only `models/apertus1p5/`, the `apertus` tool parser and one line
 > each in four shared files, so the Qwen3.8 and Kolibri path is the release's
 > (greedy output identical), and one venv serves all four models. A plain
-> `mlx-vlm==0.8.1` runs everything but Apertus 1.5. Back to the plain release
-> when Apertus 1.5 lands upstream. 11-16 to 11-25 the pin was `0dad872`
+> `mlx-vlm==0.8.3` runs everything but Apertus 1.5. Back to the plain release
+> when Apertus 1.5 lands upstream. 11-25 to 12-06 the pin was `25c51dd`
+> (`v0.8.1` + Apertus), 11-16 to 11-25 `0dad872`
 > (`v0.8.0` + Apertus), 11-06 to 11-16 `63e2fe6`
 > (`v0.7.12` + Apertus), 10-29 to 11-06 `a5cfdcf` (`v0.7.11` + Apertus),
 > 10-20 to 10-29 `60d4005` (`v0.7.9` + Apertus).
@@ -118,7 +119,11 @@ Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 > [docs/upstream-2026-11-16.md](docs/upstream-2026-11-16.md). 0.8.1 reworks
 > the tool-call handling in `server/openai.py` and shares one generation
 > stream between ordinary and speculative decoding:
-> [docs/upstream-2026-11-25.md](docs/upstream-2026-11-25.md).
+> [docs/upstream-2026-11-25.md](docs/upstream-2026-11-25.md). 0.8.2 imports a
+> checkpoint's `model_file` only with `trust_remote_code` (`#2863`), so the
+> Kolibri 1.1 and Hy-MT3 start scripts export `MLX_TRUST_REMOTE_CODE=true`;
+> 0.8.3 ships Qwen4 (`#2897`, `#2901`) and patch `0051` is gone:
+> [docs/upstream-2026-12-06.md](docs/upstream-2026-12-06.md).
 >
 > **History: 2026-10-17 to 10-20 the pin was main @ `b8bf04c`**, because Three fixes on this setup's
 > path landed after the `0.7.8` tag: **`#2525`** (a finished speculative batch kept
@@ -131,14 +136,14 @@ Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 >
 > ```sh
 > uv pip install --python ~/src/mlx/.venv/bin/python "mlx==0.32.4" \
->   "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@25c51dd89d3eceeaa368f4daac6f4b7b47657fee"
+>   "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@f724b3c8d02b55f5e2292281863ec7640406875f"
 > ```
 >
 > Install both in **one** resolution (`install-prereqs.sh` does): a separate
 > git install lets uv reconsider `mlx`. And read the version with its origin:
-> the commit reports `0.8.1` exactly like the tag, so `install-prereqs.sh
-> --check` and the start banner append `(git 25c51dd)` -- a bare `0.8.1` is
-> the tag, without Apertus 1.5. Measured: [docs/upstream-2026-11-25.md](docs/upstream-2026-11-25.md).
+> the commit reports `0.8.3` exactly like the tag, so `install-prereqs.sh
+> --check` and the start banner append `(git f724b3c)` -- a bare `0.8.3` is
+> the tag, without Apertus 1.5. Measured: [docs/upstream-2026-12-06.md](docs/upstream-2026-12-06.md).
 >
 > **`0.7.1` stays the one release this setup cannot run.** It carries the APC
 > redesign `#2182` without its fix `#2262` (upstream issue **`#2259`**): one
@@ -472,12 +477,11 @@ three Gated DeltaNet layers and one sparse-attention layer. It also has a
 which is read by row lookup and never multiplied. The release also carries a
 2B multi-token-prediction head; the model loader drops it.
 
-**Model code.** mlx-vlm 0.8.1 has no `qwen4_moe`. Patch `0051` backports
-upstream `#2897` and `#2901` (both merged on 2026-12-04) onto our pin, without
-their tests. Run `./patches/apply-patches.sh` after every reinstall of
-mlx-vlm; the start script refuses to start without the patch. Once the pinned
-mlx-vlm ships `qwen4_moe`, the apply script skips `0051` and says so, and the
-patch file can be deleted.
+**Model code.** mlx-vlm ships `qwen4_moe` since 0.8.3 (upstream `#2897` and
+`#2901`); from 2026-12-04 to 12-06 patch `0051` backported both onto 0.8.1.
+The local patches `0052` (control strings in message data stay text) and
+`0053` (QSA decode without a copy of the KV cache) still apply on top: run
+`./patches/apply-patches.sh` after every reinstall of mlx-vlm.
 
 **Checkpoint.** No converted build is published and `install-prereqs.sh`
 does not cover this model. The build is made locally from the bf16 release
@@ -628,13 +632,24 @@ Time to first token is still to be measured on stable mains power.
 
 ## Patches
 
-Nine patches against `site-packages`, applied by `patches/apply-patches.sh`
+Ten patches against `site-packages`, applied by `patches/apply-patches.sh`
 (idempotent, `--check` / `--revert`). **They vanish on every
 `pip install -U mlx-vlm`** -- run it again afterwards.
 
-Eight are **local work** for Qwen3.8-27B. The ninth, `0051`, is a backport of
-merged upstream work for Qwen4 and goes away with the first pinned release
-that contains it. No open foreign PR is carried since 2026-10-29.
+Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4.
+No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-06 (mlx-vlm `25c51dd` -> `f724b3c`, i.e. 0.8.3):
+
+- **`0051` is gone.** 0.8.3 ships Qwen4 / Qwen4-MoE; 18 of the patch's 20
+  files are byte-identical to the release, and the greedy hash of a 2k
+  request on Qwen4 is the same on both stacks. The other nine apply without
+  fuzz, and the upstream suites pass in full with and without them.
+- **`apply-patches.sh` tells leftovers from upstream files.** A file a patch
+  created survives a reinstall (it is not in the wheel's `RECORD`), and the
+  old check took it for upstream's and skipped the patch: it happened to
+  `0052`'s `data_marker.py`. Now such a file is removed and the patch applied.
+  See [docs/upstream-2026-12-06.md](docs/upstream-2026-12-06.md).
 
 What changed on 2026-12-04 (mlx-vlm unchanged at `25c51dd`):
 

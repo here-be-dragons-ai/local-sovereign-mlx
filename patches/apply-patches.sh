@@ -12,6 +12,22 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-06: verified against mlx-vlm 0.8.3 (tag d3effe6) and mlx
+# 0.32.4; installed is f724b3c = v0.8.3 + the Apertus 1.5 commits (our fork).
+# TEN patches: 0051 is GONE (0.8.3 ships Qwen4, see the DONE section); 0052
+# and 0053 now sit on upstream's qwen4 code. All ten apply without fuzz; the
+# upstream suites pass in full with and without them (5189 passed, 45
+# skipped, none failed -- the 95 Inkling failures of 11-25 are gone).
+# Upstream touched the files of 0011 (prompt_utils.py: Unlimited-SVG, Qwen4
+# and Molmo3 entries), 0012 (server/generation.py: mx.eval of the processor
+# outputs per request, the trust_remote_code helper), 0010/0014 (ar.py: KV
+# quantization opt-out and padding mask for Omoikane) and 0013 (base.py:
+# windowed chunked_attention) -- no hunk overlap.
+# NEW in this script: a created file that exists but is not in mlx-vlm's
+# RECORD is our leftover, not upstream's (see created_files below). The
+# reinstall left 0052's data_marker.py behind and the old check skipped 0052.
+# ../docs/upstream-2026-12-06.md.
+#
 # STATE 2026-11-25: verified against mlx-vlm 0.8.1 (tag 36494b4) and mlx
 # 0.32.4; installed is 25c51dd = v0.8.1 + the Apertus 1.5 commits (our fork).
 # The same EIGHT patches, all apply without fuzz; the upstream suites give the
@@ -348,27 +364,7 @@
 #   buffers. With the cap that follow-up peaks at 30.8 GiB active+cache, wired
 #   33.5 GiB, and swap does not grow.
 #
-# 0051-qwen4-backport.patch   (BACKPORT of upstream #2897 + #2901, merged)
-#   Qwen4 / Qwen4-MoE (model types qwen4, qwen4_moe, qwen4_text,
-#   qwen4_moe_text) for Qwen/Qwen4-35B-A3B. Upstream bb224121 "Add Qwen4 and
-#   Qwen4-MoE support" and f7fcdbe3 "Fix Qwen4 checkpoint loading and n-gram
-#   memory residency", both 2026-12-04, on top of our pin 25c51dd.
-#   HOW IT WAS MADE: the five model directories (qwen4, qwen4_exp, qwen4_moe,
-#   qwen4_moe_text, qwen4_text) taken whole from f7fcdbe3 -- qwen4_exp also
-#   carries upstream's PLE-store fixes since 0.8.1 (#2843, #2853, #2856) that
-#   Qwen4 builds on -- plus bb224121's three small hunks in shared files:
-#   qwen3_5/speculative_verifier.py (norm_topk_prob), qwen3_vl/vision.py
-#   (accepted model types), prompt_utils.py (message formats). Tests left out:
-#   they conflict with our tree and need upstream's test fixtures.
-#   NOT taken: upstream's trust_remote_code gate (#2863) and the other
-#   base.py/utils.py changes since 0.8.1 -- Qwen4 does not need them.
-#   CREATES files: when mlx-vlm ships qwen4_moe, the creation check below
-#   skips this patch -- then delete it.
-#   VERIFIED 2026-12-04: worktree import, real-weight load + generation
-#   (start-mlx_qwen4.sh header), server smoke tests incl. tools and APC.
-#   The upstream suites were NOT run (no test venv on this machine).
-#
-# 0052-qwen4-plain-control-strings.patch   (LOCAL, no upstream PR; on top of 0051)
+# 0052-qwen4-plain-control-strings.patch   (LOCAL, no upstream PR; on upstream qwen4, 0.8.3)
 #   Control strings inside message data stay plain text. Qwen4's reference
 #   encoder (encoding_qwen4.py, remote code, never run here) tokenizes content,
 #   reasoning, tool-call bodies and tool schemas with special tokens switched
@@ -401,11 +397,11 @@
 #   boundaries. The reference encoder tokenizes every data field on its own;
 #   a flat string lets BPE merge across the edge, e.g. a tool result's last
 #   "\n" with the template's "\n". Ids there still differ from training.
-#   CREATES a file and changes one that 0051 creates: when mlx-vlm ships
-#   qwen4_moe and 0051 goes, check that the hunk in processing_qwen4.py still
-#   applies.
+#   CREATES a file (data_marker.py) and changes processing_qwen4.py, which
+#   upstream ships since 0.8.3: the hunk applies there without fuzz
+#   (checked 2026-12-06, when 0051 went).
 #
-# 0053-qwen4-qsa-unsliced-kernel-inputs.patch   (LOCAL, no upstream PR; on top of 0051)
+# 0053-qwen4-qsa-unsliced-kernel-inputs.patch   (LOCAL, no upstream PR; on upstream qwen4, 0.8.3)
 #   Decode no longer copies the whole KV cache on every step. Qwen4's sparse
 #   attention reads 2048 selected tokens whatever the context length, but the
 #   decode rate fell in a straight line with the context: warm, 300 tokens,
@@ -564,6 +560,15 @@
 #   docs/issue-2210-comment-draft.md.
 #
 # ── DONE / OBSOLETE ──────────────────────────────────────────────────────────
+#
+# 0051-qwen4-backport.patch   REMOVED 2026-12-06 with the move to 0.8.3.
+#   Carried upstream #2897 (Qwen4 / Qwen4-MoE) and #2901 (checkpoint loading,
+#   n-gram rows from mmap) onto 25c51dd, from 2026-12-04. 0.8.3 ships both:
+#   0051 applied to 0.8.1 gives 18 of its 20 files byte-identical to 0.8.3;
+#   the other two (qwen3_vl/vision.py, prompt_utils.py) also carry unrelated
+#   upstream changes since 0.8.1. Greedy hash of a 2k request on Qwen4,
+#   old stack (0.8.1 + 0051/0052/0053) vs new (0.8.3 + 0052/0053):
+#   5141c93d6c82 on both, cold and warm.
 #
 # 0035-pr2336-qwen35-singleton-kv-borrow.patch and
 # 0036-qwen35-single-row-guard-no-sync.patch   REMOVED 2026-10-29 with the
@@ -777,14 +782,42 @@ created_files() {
   awk '/^\+\+\+ /{f=$2; sub(/^b\//,"",f)} /^@@ -0,0 /{print f}' "$1" | sort -u
 }
 
+# A created file that exists is upstream's only if the installed wheel lists
+# it in its RECORD. Otherwise it is OUR leftover: `uv pip install` removes what
+# RECORD names and nothing else, so a file a patch created survives every
+# reinstall. On 2026-12-06 (0.8.1 -> 0.8.3) the old 0052's data_marker.py sat
+# there and the check above skipped 0052 as "landed upstream" -- while the new
+# processing_qwen4.py came without the patch's hunk. Such a leftover is
+# removed and the patch applied as usual.
+_record=( "$SITE_PACKAGES"/mlx_vlm-*.dist-info/RECORD(N) )
+in_record() {
+  [[ ${#_record[@]} -gt 0 ]] || return 0   # no RECORD: assume upstream, as before
+  grep -q "^${1}," "${_record[1]}"
+}
+
 for p in "${patches[@]}"; do
   name="${p:t}"
   applied=${applied_map[$name]}
 
   upstream_has=""
+  leftovers=()
   if [[ $applied == 0 ]]; then
     for f in $(created_files "$p"); do
-      [[ -e "$SITE_PACKAGES/$f" ]] && { upstream_has="$f"; break; }
+      [[ -e "$SITE_PACKAGES/$f" ]] || continue
+      if in_record "$f"; then
+        upstream_has="$f"; break
+      fi
+      leftovers+=( "$f" )
+    done
+  fi
+  if [[ -z $upstream_has && ${#leftovers[@]} -gt 0 ]]; then
+    for f in "${leftovers[@]}"; do
+      if [[ "$MODE" == "apply" ]]; then
+        rm -f "$SITE_PACKAGES/$f"
+        echo "  removed leftover of an earlier $name (not in mlx-vlm's RECORD): $f"
+      else
+        echo "  note: $f is a leftover of an earlier $name (not in mlx-vlm's RECORD)"
+      fi
     done
   fi
 

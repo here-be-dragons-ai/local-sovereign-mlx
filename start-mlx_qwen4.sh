@@ -7,10 +7,11 @@
 # same port as the Qwen3.8 / Kolibri / Apertus servers; only one of them fits.
 #
 # ── MODEL CODE ──────────────────────────────────────────────────────────────
-#   mlx-vlm 0.8.1 has no qwen4_moe. patches/0051-qwen4-backport.patch brings
-#   upstream #2897 (Qwen4 / Qwen4-MoE) and #2901 (checkpoint loading, n-gram
-#   rows read from mmap) onto our pin, without their tests.
-#   ./patches/apply-patches.sh after every reinstall of mlx-vlm.
+#   qwen4_moe ships with mlx-vlm since 0.8.3 (upstream #2897 Qwen4 / Qwen4-MoE,
+#   #2901 checkpoint loading, n-gram rows read from mmap). From 2026-12-04 to
+#   2026-12-06 patch 0051 backported both onto 0.8.1. Local patches 0052
+#   (control strings stay text) and 0053 (QSA decode without a KV copy) still
+#   apply: ./patches/apply-patches.sh after every reinstall of mlx-vlm.
 #
 # ── CHECKPOINT (built locally on 2026-12-04, see BUILD below) ───────────────
 #   56.0 B parameters, not 35 B: 20.5 B of them are the PLE n-gram embedding
@@ -121,7 +122,7 @@ WARMUP_TOKENS="${WARMUP_TOKENS:-4500}"
   exit 1
 }
 if ! "$VENV_PY" -c "import mlx_vlm.models.qwen4_moe" &>/dev/null; then
-  echo "ERROR: mlx-vlm has no qwen4_moe -- run ./patches/apply-patches.sh (0051)" >&2
+  echo "ERROR: mlx-vlm has no qwen4_moe (needs 0.8.3) -- run ./install-prereqs.sh" >&2
   exit 1
 fi
 if [[ -f "$MODEL_DIR/model.safetensors.index.json" ]]; then
