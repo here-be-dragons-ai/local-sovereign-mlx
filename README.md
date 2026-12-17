@@ -89,19 +89,20 @@ self-test → patches → model + drafter → `~/.mlx-qwen38/{logs,apc}`
 
 Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 
-**Pinned, verified state (2026-12-06):** `mlx 0.32.4`, `mlx-lm 0.31.3`,
-**`mlx-vlm` 0.8.3 + Apertus 1.5, @ `f724b3c`** (reports `0.8.3`), `transformers 5.15.1`,
+**Pinned, verified state (2026-12-17):** `mlx 0.32.4`, `mlx-lm 0.31.3`,
+**`mlx-vlm` 0.8.5 + Apertus 1.5, @ `2bec808`** (reports `0.8.5`), `transformers 5.15.1`,
 `numpy 2.5.2`, `huggingface-hub 1.27.0`, `pillow 12.3.0`, Python 3.12.
 
-> `f724b3c` is the **`v0.8.3` release** plus the three Apertus 1.5 commits,
-> branch `apertus1p5-on-v0.8.3` of our fork
-> [here-be-dragons-ai/mlx-vlm](https://github.com/here-be-dragons-ai/mlx-vlm/tree/apertus1p5-on-v0.8.3)
+> `2bec808` is the **`v0.8.5` release** plus the three Apertus 1.5 commits,
+> branch `apertus1p5-on-v0.8.5` of our fork
+> [here-be-dragons-ai/mlx-vlm](https://github.com/here-be-dragons-ai/mlx-vlm/tree/apertus1p5-on-v0.8.5)
 > (upstream now lives at `Neywa-Labs/mlx-vlm`).
 > They touch only `models/apertus1p5/`, the `apertus` tool parser and one line
 > each in four shared files, so the Qwen3.8 and Kolibri path is the release's
 > (greedy output identical), and one venv serves all four models. A plain
-> `mlx-vlm==0.8.3` runs everything but Apertus 1.5. Back to the plain release
-> when Apertus 1.5 lands upstream. 11-25 to 12-06 the pin was `25c51dd`
+> `mlx-vlm==0.8.5` runs everything but Apertus 1.5. Back to the plain release
+> when Apertus 1.5 lands upstream. 12-06 to 12-17 the pin was `f724b3c`
+> (`v0.8.3` + Apertus), 11-25 to 12-06 `25c51dd`
 > (`v0.8.1` + Apertus), 11-16 to 11-25 `0dad872`
 > (`v0.8.0` + Apertus), 11-06 to 11-16 `63e2fe6`
 > (`v0.7.12` + Apertus), 10-29 to 11-06 `a5cfdcf` (`v0.7.11` + Apertus),
@@ -123,7 +124,9 @@ Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 > checkpoint's `model_file` only with `trust_remote_code` (`#2863`), so the
 > Kolibri 1.1 and Hy-MT3 start scripts export `MLX_TRUST_REMOTE_CODE=true`;
 > 0.8.3 ships Qwen4 (`#2897`, `#2901`) and patch `0051` is gone:
-> [docs/upstream-2026-12-06.md](docs/upstream-2026-12-06.md).
+> [docs/upstream-2026-12-06.md](docs/upstream-2026-12-06.md). 0.8.5 keeps the
+> generation worker alive after an out-of-memory prefill (`#2917`):
+> [docs/upstream-2026-12-17.md](docs/upstream-2026-12-17.md).
 >
 > **History: 2026-10-17 to 10-20 the pin was main @ `b8bf04c`**, because Three fixes on this setup's
 > path landed after the `0.7.8` tag: **`#2525`** (a finished speculative batch kept
@@ -136,14 +139,14 @@ Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 >
 > ```sh
 > uv pip install --python ~/src/mlx/.venv/bin/python "mlx==0.32.4" \
->   "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@f724b3c8d02b55f5e2292281863ec7640406875f"
+>   "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@2bec808fea0321eaf7aa0cc769d96fdb5af95f4e"
 > ```
 >
 > Install both in **one** resolution (`install-prereqs.sh` does): a separate
 > git install lets uv reconsider `mlx`. And read the version with its origin:
-> the commit reports `0.8.3` exactly like the tag, so `install-prereqs.sh
-> --check` and the start banner append `(git f724b3c)` -- a bare `0.8.3` is
-> the tag, without Apertus 1.5. Measured: [docs/upstream-2026-12-06.md](docs/upstream-2026-12-06.md).
+> the commit reports `0.8.5` exactly like the tag, so `install-prereqs.sh
+> --check` and the start banner append `(git 2bec808)` -- a bare `0.8.5` is
+> the tag, without Apertus 1.5. Measured: [docs/upstream-2026-12-17.md](docs/upstream-2026-12-17.md).
 >
 > **`0.7.1` stays the one release this setup cannot run.** It carries the APC
 > redesign `#2182` without its fix `#2262` (upstream issue **`#2259`**): one
@@ -638,6 +641,15 @@ Ten patches against `site-packages`, applied by `patches/apply-patches.sh`
 
 Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4.
 No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-17 (mlx-vlm `f724b3c` -> `2bec808`, i.e. 0.8.5):
+
+- **Nothing in the patches.** All ten apply to 0.8.5 without fuzz, though
+  upstream rewrote much of `server/generation.py` and `generate/ar.py` to
+  recover the generation worker after an out-of-memory prefill (`#2917`).
+  The upstream suites pass in full with and without them; the greedy hashes
+  of Qwen3.8 and Qwen4 are unchanged.
+  See [docs/upstream-2026-12-17.md](docs/upstream-2026-12-17.md).
 
 What changed on 2026-12-06 (mlx-vlm `25c51dd` -> `f724b3c`, i.e. 0.8.3):
 

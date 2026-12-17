@@ -12,6 +12,16 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-17: verified against mlx-vlm 0.8.5 (tag 17b6dd1) and mlx
+# 0.32.4; installed is 2bec808 = v0.8.5 + the Apertus 1.5 commits (our fork).
+# The same ten patches, all without fuzz; the upstream suites pass in full
+# with and without them (5552 passed, 45 skipped, none failed). Upstream
+# rewrote much of server/generation.py and generate/ar.py (generation worker
+# recovery after an out-of-memory prefill, #2917) and touched base.py,
+# prompt_utils.py and qwen4_exp/qsa_kernel.py -- no hunk overlap. On the
+# reinstall the RECORD check below removed 0052's leftover data_marker.py by
+# itself. ../docs/upstream-2026-12-17.md.
+#
 # STATE 2026-12-06: verified against mlx-vlm 0.8.3 (tag d3effe6) and mlx
 # 0.32.4; installed is f724b3c = v0.8.3 + the Apertus 1.5 commits (our fork).
 # TEN patches: 0051 is GONE (0.8.3 ships Qwen4, see the DONE section); 0052
