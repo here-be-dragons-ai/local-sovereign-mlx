@@ -106,12 +106,29 @@ PROFILES = {
         "tokenizer": "8bit",
         "data": "~/src/mlx/apertus-quality",
     },
+    # Qwen4-35B-A3B. The reference is the bf16 release
+    # behind the view that convert-qwen4.py --compat-view writes: the release's
+    # own tokenizer is remote code and is never run. The arms are the served
+    # views; their PLE rows come from the -full build next to each. The
+    # template knows no reasoning effort "none"; its word for it is "off".
+    "qwen4": {
+        "checkpoints": {
+            "bf16": MODELS / "Qwen4-35B-A3B-compat",
+            "4bit": MODELS / "Qwen4-35B-A3B-MLX-4bit",
+            "4bit-8bit": MODELS / "Qwen4-35B-A3B-MLX-4bit-8bit",
+        },
+        "reference": "bf16",
+        "tokenizer": "4bit",
+        "data": "~/src/mlx/qwen4-quality",
+        "no_thinking": {"reasoning_effort": "off"},
+    },
 }
 # Set by use_profile().
 CHECKPOINTS = {}
 REFERENCE = None
 TOKENIZER_ARM = None
 DEFAULT_DATA = None
+NO_THINKING = {"reasoning_effort": "none"}
 WINDOW = 4096
 MIN_WINDOW = 512
 LETTERS = "ABCD"
@@ -181,7 +198,7 @@ def _load_sibling(name, alias):
 
 def use_profile(name, ref=None, build=None, model_id=None):
     """A named profile, or "generic": any original (ref) against one build."""
-    global CHECKPOINTS, REFERENCE, TOKENIZER_ARM, DEFAULT_DATA
+    global CHECKPOINTS, REFERENCE, TOKENIZER_ARM, DEFAULT_DATA, NO_THINKING
     if name == "generic":
         PROFILES["generic"] = {
             "checkpoints": {"ref": Path(ref).expanduser(), "build": Path(build).expanduser()},
@@ -193,6 +210,7 @@ def use_profile(name, ref=None, build=None, model_id=None):
     REFERENCE = prof["reference"]
     TOKENIZER_ARM = prof["tokenizer"]
     DEFAULT_DATA = prof["data"]
+    NO_THINKING = prof.get("no_thinking", {"reasoning_effort": "none"})
 
 
 def ckpt_path(name):
@@ -290,7 +308,7 @@ def chat_ids(tok, user):
         [{"role": "user", "content": user}],
         tokenize=True,
         add_generation_prompt=True,
-        reasoning_effort="none",
+        **NO_THINKING,
     )
     return list(enc["input_ids"] if hasattr(enc, "keys") else enc)
 
@@ -697,6 +715,9 @@ def load_lazy(path):
         return model
     from mlx_vlm import load
 
+    if str(config.get("model_type", "")).startswith("qwen4"):
+        model, _ = load(str(path), lazy=True)
+        return model.language_model
     conv = _load_sibling("convert-kolibri.py", "_conv")
     conv.use_local(config.get("model_type"))
     if "quantization_config" in config:
@@ -746,6 +767,99 @@ def _sparse_layer(layer, i, kv_source, proto, h, side, chunk):
     return out
 
 
+def _is_qwen4(inner):
+    return hasattr(inner, "hyper_connection_mixer")
+
+
+def _qwen4_positions(a, b):
+    """MRoPE position ids of text tokens a..b-1, as the model's get_rope_index gives them."""
+    import mlx.core as mx
+
+    return mx.broadcast_to(mx.arange(a, b)[None, None], (3, 1, b - a))
+
+
+def qwen4_hidden(lm, seq):
+    """The ordinary in-memory forward of a Qwen4 model, up to the mixed hidden state."""
+    import mlx.core as mx
+
+    return lm.model(mx.array([seq]), position_ids=_qwen4_positions(0, len(seq)))
+
+
+def _qwen4_streamed_forward(lm, seqs, keep_last, partial=None, chunk=None):
+    """streamed_forward for the Qwen4 architecture.
+
+    A Qwen4 layer carries four residual streams ([1, L, 4 * H]) and takes the
+    token ids next to them (the n-gram embedding in front of layer 1 looks
+    them up) and MRoPE position ids. The model ends in a mixer of the four
+    streams where others have a norm. Masks come from the model's own helpers,
+    called with the layer's cache the way Qwen4ExpModel calls them.
+    """
+    import mlx.core as mx
+    from mlx_vlm.models.qwen4_exp import language as q4
+
+    inner = lm.model
+    layers = inner.layers
+    start = 0
+    if partial is not None and partial.exists():
+        saved = mx.load(str(partial))
+        start = int(saved.pop("_next_layer").item())
+        hs = [saved[f"h{i}"] for i in range(len(seqs))]
+        log(f"  resuming at layer {start}")
+    else:
+        hs = []
+        for s in seqs:
+            h = mx.tile(inner.embed_tokens(mx.array([s])), (1, 1, inner.args.hc_count))
+            mx.eval(h)
+            hs.append(h)
+    inner.embed_tokens = None
+    ids = [mx.array([s]) for s in seqs]
+
+    def mask_for(layer, h, cache):
+        if layer.is_linear:
+            return q4._create_qwen3_5_ssm_mask(h, cache)
+        return q4._create_qwen4_exp_attention_mask(h, cache)
+
+    protos = lm.make_cache() if chunk else None
+    for i in range(start, len(layers)):
+        t0 = time.time()
+        layer = layers[i]
+        for j, h in enumerate(hs):
+            L = h.shape[1]
+            if chunk:
+                cache = copy.deepcopy(protos[i])
+                parts = []
+                for a in range(0, L, chunk):
+                    b = min(a + chunk, L)
+                    hc = h[:, a:b]
+                    parts.append(layer(hc, ids[j][:, a:b], mask=mask_for(layer, hc, cache),
+                                       cache=cache, position_ids=_qwen4_positions(a, b)))
+                    mx.eval(parts[-1])
+                hs[j] = mx.concatenate(parts, axis=1)
+            else:
+                hs[j] = layer(h, ids[j], mask=mask_for(layer, h, None), cache=None,
+                              position_ids=_qwen4_positions(0, L))
+            mx.eval(hs[j])
+        layers[i] = None
+        del layer
+        mx.clear_cache()
+        log(f"  layer {i:2d}  {time.time() - t0:6.1f} s  "
+            f"active {mx.get_active_memory() / 2**30:5.1f} GiB  "
+            f"peak {mx.get_peak_memory() / 2**30:5.1f} GiB")
+        if partial is not None and (i + 1) % SAVE_EVERY == 0 and i + 1 < len(layers):
+            tmp = partial.with_name("tmp-" + partial.name)
+            mx.save_safetensors(
+                str(tmp), {"_next_layer": mx.array(i + 1), **{f"h{j}": h for j, h in enumerate(hs)}}
+            )
+            tmp.replace(partial)
+
+    out = []
+    for h in hs:
+        h = inner.hyper_connection_mixer(h)[0]
+        out.append((h[-1] if keep_last else h).astype(mx.float32))
+    mx.eval(out)
+    return out
+
+
 def streamed_forward(lm, seqs, keep_last, partial=None, chunk=None):
     """Final normed hidden states, one decoder layer in memory at a time.
 
@@ -760,6 +874,8 @@ def streamed_forward(lm, seqs, keep_last, partial=None, chunk=None):
     from mlx_vlm.models.base import create_attention_mask
 
     inner = lm.model
+    if _is_qwen4(inner):
+        return _qwen4_streamed_forward(lm, seqs, keep_last, partial, chunk)
     layers = inner.layers
     # Kolibri 1.1: K/V and pool pass between layers. The resume file does not
     # hold them, so a set restarts from its first layer.
@@ -1027,12 +1143,15 @@ def cmd_check(args):
 
     path = ckpt_path(args.ckpt)
     st = load_sets(args.data, ["text"])["text"]
-    seqs = [s[:n] for s, n in zip(st["seqs"][:3], (300, 700, 1500))]
-
     model = load_lazy(path)
+    # Qwen4's attention turns sparse past 2052 tokens: one sequence beyond that.
+    lengths = (300, 1500, 3000) if _is_qwen4(model.model) else (300, 700, 1500)
+    seqs = [s[:n] for s, n in zip(st["seqs"][:3], lengths)]
+
     ref = []
     for s in seqs:
-        h = model.model(mx.array([s]))[0].astype(mx.float32)
+        h = qwen4_hidden(model, s) if _is_qwen4(model.model) else model.model(mx.array([s]))
+        h = h[0].astype(mx.float32)
         mx.eval(h)
         ref.append(h)
     del model

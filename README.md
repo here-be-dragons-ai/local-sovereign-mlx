@@ -928,10 +928,11 @@ clear the SSD tier, and only then touch `APC_ENTRIES` or `context_length`.
 | `start-mlx_qwen3.8.sh` | Qwen3.8-27B server start, profiles, live budget calculation |
 | `start-mlx_kolibri.sh` | Kolibri 1 server start |
 | `chat-kolibri.sh` | Kolibri 1 terminal chat, no server |
-| `start-mlx_qwen4.sh` | Qwen4-35B-A3B server start; needs patch `0051` and the locally built checkpoint (build steps in its header) |
+| `start-mlx_qwen4.sh` | Qwen4-35B-A3B server start; needs the checkpoint built by `convert-qwen4.py` |
+| `convert-qwen4.py` | Qwen4-35B-A3B bf16 release → 4-bit MLX checkpoint with external PLE table; `--other-bits 8` for the mixed 4/8-bit recipe, `--compat-view` for the reference view the quality tool loads |
 | `convert-kolibri.py` | Kolibri 1 FP8 release → mixed 3/6-bit MLX checkpoint |
 | `kolibri1/` | our Kolibri 1 model package (formerly patch `0050`), loaded by the conversion and quality tools in place of mlx-vlm's |
-| `measure-quality.py` | quantization loss of a build vs its original, layer-streamed: KL distribution, noise floor, multiple choice with equivalence tests (profiles `kolibri`, `apertus`) |
+| `measure-quality.py` | quantization loss of a build vs its original, layer-streamed: KL distribution, noise floor, multiple choice with equivalence tests (profiles `kolibri`, `kolibri11`, `apertus`, `qwen4`) |
 | `measure-kolibri-quality.py`, `measure-apertus-quality.py` | the same with the profile fixed |
 | `measure-mmlu.py` | MMLU 5-shot, Hendrycks format, shared prefix, validated harness |
 | `measure-divergence.py` | Divergence @32: greedy 32-token trajectories against the original |
