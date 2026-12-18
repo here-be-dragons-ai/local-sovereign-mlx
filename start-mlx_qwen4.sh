@@ -82,6 +82,12 @@ KV_BITS="${KV_BITS:-}"            # empty = f16
 # Empty = no cap. An agent at effort "low" thinks briefly on its own; a cap
 # would cut reasoning off mid-plan. Set e.g. THINKING_BUDGET=4096 to cap it.
 THINKING_BUDGET="${THINKING_BUDGET:-}"
+# MTP drafter (experimental, off by default). The release's MTP head, split
+# off with `python -m mlx_vlm.split_mtp` (mlx-vlm >= 0.8.5, #2911); see
+# docs/qwen4-mtp-2026-12-17.md. DRAFT_MODEL=$MODELS_ROOT/Qwen4-35B-A3B-MTP-4bit
+# turns it on; DRAFT_BLOCK_SIZE empty = the drafter's own default.
+DRAFT_MODEL="${DRAFT_MODEL:-}"
+DRAFT_BLOCK_SIZE="${DRAFT_BLOCK_SIZE:-}"
 _MEM_PROBE_INTERVAL="${MEM_PROBE_INTERVAL:-5}"
 # mlx keeps freed buffers in its cache and that cache is wired; on the Qwen3.8
 # server 8.4 GiB of a 64k peak were such buffers (2026-11-21). Same cap here.
@@ -167,6 +173,7 @@ echo "  wired   : ${_WIRED_MB} MB · prefill step $PREFILL_STEP · seqs $MAX_NUM
 echo "  thinking: template default (on, effort high); budget ${THINKING_BUDGET:-none}"
 echo "  MLX cache: ${MLX_CACHE_LIMIT_GB:-mlx default} GiB · APC system-RAM probe $([[ "$APC_SYSTEM_RAM" == "0" ]] && echo off || echo on)"
 echo "  APC     : $([[ "$ENABLE_APC" == "1" ]] && echo "on, $APC_ENTRIES entries, disk $APC_DISK (${APC_DISK_MAX_GB} GB)" || echo off)"
+echo "  drafter : ${DRAFT_MODEL:-none}${DRAFT_MODEL:+ (mtp, block ${DRAFT_BLOCK_SIZE:-default})}"
 echo "  warmup  : $([[ "$WARMUP" == "1" ]] && echo "on, ~$WARMUP_TOKENS tokens after start" || echo off)"
 
 args=(
@@ -180,6 +187,11 @@ args=(
 )
 [[ -n "$THINKING_BUDGET" ]] && args+=( --thinking-budget "$THINKING_BUDGET" )
 [[ -n "$KV_BITS" ]] && args+=( --kv-bits "$KV_BITS" )
+if [[ -n "$DRAFT_MODEL" ]]; then
+  [[ -f "$DRAFT_MODEL/config.json" ]] || { echo "ERROR: no drafter at $DRAFT_MODEL" >&2; exit 1; }
+  args+=( --draft-model "$DRAFT_MODEL" --draft-kind mtp )
+  [[ -n "$DRAFT_BLOCK_SIZE" ]] && args+=( --draft-block-size "$DRAFT_BLOCK_SIZE" )
+fi
 
 if [[ "$ENABLE_APC" == "1" ]]; then
   export APC_ENABLED=1
