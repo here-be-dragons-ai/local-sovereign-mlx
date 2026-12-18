@@ -618,12 +618,12 @@ mkdir -p "$(dirname "$LOG_FILE")"
 
 # ── Patch checks ──────────────────────────────────────────────────────────────
 SITE_PACKAGES=$("$VENV_PY" -c "import mlx_vlm,os;print(os.path.dirname(os.path.dirname(mlx_vlm.__file__)))")
-# The git suffix matters: since 2026-12-17 the pin is 2bec808 (the v0.8.5 tag
+# The git suffix matters: since 2026-12-18 the pin is c70531e (main @ ec9a754
 # + the Apertus 1.5 commits, on our fork), which reports "0.8.5" exactly like
 # the tag -- and the tag has no Apertus 1.5.
 # It was the same between 09-17 and 09-21, when the 0.7.1 PyPI tag and main @
 # 548b09b both reported "0.7.1" and only one of them kept its prefix cache
-# (#2259, guard below). A banner showing "0.8.5" WITHOUT "(git 2bec808)" runs
+# (#2259, guard below). A banner showing "0.8.5" WITHOUT "(git c70531e)" runs
 # the tag, not the pin.
 MLX_VLM_VER=$("$VENV_PY" -c "
 import importlib.metadata as m, json

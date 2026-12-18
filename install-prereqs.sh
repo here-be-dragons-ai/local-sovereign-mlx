@@ -56,7 +56,15 @@ WANT_QWEN=0; WANT_KOLIBRI=0
 [[ "$WANT_MODEL" == kolibri ]] || WANT_QWEN=1
 [[ "$WANT_MODEL" == qwen ]]    || WANT_KOLIBRI=1
 
-# Pinned state, VERIFIED as working on an M5 Pro / macOS 26 (2026-12-17).
+# Pinned state, VERIFIED as working on an M5 Pro / macOS 26 (2026-12-18).
+#
+# 2026-12-18: mlx 0.33.0 (released 2026-12-18) and mlx-vlm main @ ec9a754 (no
+# release after 0.8.5). The pin is c70531e on our fork, branch
+# apertus1p5-on-main-ec9a754 = main + the same three Apertus 1.5 commits (no
+# conflict). Main reason: mlx 0.33.0 carries the allocation-failure fixes we
+# waited for (#5009, #5084, #5128, #5162). mlx-audio rises 0.6.3 -> 0.6.12
+# (0.6.3 pins mlx==0.32.4). The ten patches apply without fuzz; the upstream
+# suites pass in full with and without them (docs/upstream-2026-12-18.md).
 #
 # 2026-12-17: mlx-vlm 0.8.5 (tagged 2026-12-15 at 17b6dd1). The pin is 2bec808 on
 # our fork, branch apertus1p5-on-v0.8.5 = the v0.8.5 tag + the same three
@@ -247,9 +255,9 @@ WANT_QWEN=0; WANT_KOLIBRI=0
 # Apertus 1.5; mlx-vlm no longer imports mlx-lm at all, it vendors the gated
 # delta kernel), and the quality tools' numbers are measured against it.
 PINS=(
-  "mlx==0.32.4"
+  "mlx==0.33.0"
   "mlx-lm==0.31.3"
-  "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@2bec808fea0321eaf7aa0cc769d96fdb5af95f4e"
+  "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@c70531e73d30df369fd2f7a5fc4eba047ed335cc"
   "transformers==5.15.1"
   "numpy==2.5.2"
   "huggingface-hub==1.27.0"
@@ -395,9 +403,9 @@ def origin(pkg):
 
     A git install is invisible in the version string: main @ 548b09b
     reported "0.7.1", the SAME string as the PyPI 0.7.1 tag that loses exact
-    APC after the first short prompt (#2259), and our 2bec808 reports
-    "0.8.5" like the tag, which has no Apertus 1.5. Since 2026-12-17 mlx-vlm
-    SHOULD show "<- git 2bec808"; a plain "0.8.5" is the tag, not the pin.
+    APC after the first short prompt (#2259), and our c70531e reports
+    "0.8.5" like the tag, which has no Apertus 1.5. Since 2026-12-18 mlx-vlm
+    SHOULD show "<- git c70531e"; a plain "0.8.5" is the tag, not the pin.
     """
     try:
         dist = m.distribution(pkg)

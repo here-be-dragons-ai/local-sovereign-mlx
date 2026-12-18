@@ -12,6 +12,15 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-18: verified against mlx-vlm main @ ec9a754 (0.8.5 + 12
+# commits, no release) and mlx 0.33.0; installed is c70531e = main + the
+# Apertus 1.5 commits (our fork). The same ten patches, all without fuzz or
+# offset; the upstream suites pass in full with and without them (5562
+# passed, 45 skipped, none failed). Upstream touched only base.py (0013's
+# file: masked_scatter cycle_features, vision path) and server/generation.py
+# (0012's file: shutdown drain, #3005) -- no hunk overlap. The RECORD check
+# removed 0052's data_marker.py leftover again. ../docs/upstream-2026-12-18.md.
+#
 # STATE 2026-12-17: verified against mlx-vlm 0.8.5 (tag 17b6dd1) and mlx
 # 0.32.4; installed is 2bec808 = v0.8.5 + the Apertus 1.5 commits (our fork).
 # The same ten patches, all without fuzz; the upstream suites pass in full
