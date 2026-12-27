@@ -10,11 +10,16 @@ API key, nothing leaves the machine.
 | **Kolibri 1** (Aleph Alpha, 78B-A3.5B MoE, 3/6 bit) | 32.8 GiB | 48 GB | ~70 t/s | `./start-mlx_kolibri.sh` |
 | **Qwen4-35B-A3B** (MoE, text + image, 4 bit) | 19.2 GiB, plus an 11.9 GiB n-gram table read from disk | 48 GB | 49–55 t/s | `./start-mlx_qwen4.sh` |
 | **Muse Glimmer 1.5 30B** (Meta, dense, text + image + video, 4 bit) | 16.2 GiB, plus a 1.7 GiB drafter | 48 GB | not benchmarked yet | `./start-mlx_glimmer.sh` |
+| **Mistral 5 Nano** preview (95B-A7B MoE, Q8/Q2 GGUF, on `ds4`) | 36.8 GiB file, 19 GB footprint with SSD streaming | 48 GB | 32–39 t/s | `./start-ds4_mistral5-nano.sh` |
+| **Neutrino-2** (Fermion, compressed Inkling-2-Mini, closed runtime) | 4.8 GB, 7.2 GB footprint | 48 GB | 62–118 t/s | `./start-fermion_neutrino2.sh` |
 | **Apertus 1.5 8B** (swiss-ai, text + image + audio, 8 bit) | 9.4 GB | 16 GB and up | 30–33 t/s | `./start-mlx_apertus.sh` |
 | **Apertus 1.5 70B** (swiss-ai, text, 3/6 bit with AWQ) | 30.4 GiB | 48 GB | ~8.7 t/s | `./start-mlx_apertus70b.sh` |
 
-Qwen3.8, Kolibri, Qwen4 and Muse Glimmer serve on `127.0.0.1:8888`, Apertus on `:8890`,
-**one at a time** -- they do not fit into memory together. Most of this README
+Qwen3.8, Kolibri, Qwen4, Muse Glimmer and Mistral 5 Nano serve on `127.0.0.1:8888`,
+Apertus on `:8890`, **one at a time** -- they do not fit into memory together.
+Neutrino-2 has its own port `:8889` and can run next to one of them if about 8 GB
+stay free. Mistral 5 Nano and Neutrino-2 do not use `mlx-vlm`; engine, setup and
+licence notes are in the headers of their scripts. Most of this README
 is about Qwen3.8-27B, the setup's original and most-tuned model; Kolibri,
 Qwen4 and Apertus have their own sections ([Kolibri 1](#kolibri-1),
 [Qwen4-35B-A3B](#qwen4-35b-a3b), [Apertus 1.5](#apertus-15)).
@@ -959,6 +964,9 @@ clear the SSD tier, and only then touch `APC_ENTRIES` or `context_length`.
 | `chat-kolibri.sh` | Kolibri 1 terminal chat, no server |
 | `start-mlx_qwen4.sh` | Qwen4-35B-A3B server start; needs the checkpoint built by `convert-qwen4.py` |
 | `start-mlx_glimmer.sh` | Muse Glimmer 1.5 30B server start with its DFlash 2 drafter; download commands in the header |
+| `start-ds4_mistral5-nano.sh` | Mistral 5 Nano server start on `ds4`, with SSD streaming of the experts |
+| `patches/ds4/0001-sse-keepalive-switch.patch` | lets `ds4-server` turn off its SSE keepalive comments, which break the Wingman gateway; apply with `patch -p1` in the ds4 checkout and rebuild (`apply-patches.sh` does not cover it) |
+| `start-fermion_neutrino2.sh` | Neutrino-2 server start on Fermion's runtime |
 | `convert-qwen4.py` | Qwen4-35B-A3B bf16 release → 4-bit MLX checkpoint with external PLE table; `--other-bits 8` for the mixed 4/8-bit recipe, `--compat-view` for the reference view the quality tool loads |
 | `convert-kolibri.py` | Kolibri 1 FP8 release → mixed 3/6-bit MLX checkpoint |
 | `kolibri1/` | our Kolibri 1 model package (formerly patch `0050`), loaded by the conversion and quality tools in place of mlx-vlm's |

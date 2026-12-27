@@ -92,6 +92,11 @@ SSD_CACHE="${SSD_CACHE-16GB}"
 # prefill of the shared prefix.
 KV_DISK="${KV_DISK:-$STATE_DIR/kv}"
 KV_DISK_MB="${KV_DISK_MB:-8192}"
+# ": prefill" SSE comment lines every 5 s during long prefills. The wingman
+# gateway fails on them ("400 unexpected end of JSON input" after ~15 s), so
+# they are off by default. Needs patches/ds4/0001-sse-keepalive-switch.patch;
+# an unpatched ds4-server ignores the variable and keeps sending them.
+SSE_KEEPALIVE="${SSE_KEEPALIVE:-0}"
 TRACE="${TRACE:-}"                # file path = log prompts, cache decisions, output
 
 # ── Checks ───────────────────────────────────────────────────────────────────
@@ -144,6 +149,7 @@ echo "  server  : http://$BIND_HOST:$PORT/v1   (log: $LOG_FILE)"
 echo "  wired   : ${_WIRED_MB} MB · ctx $CTX · max tokens ${MAX_TOKENS:-ds4 default}"
 echo "  memory  : $([[ -n "$SSD_CACHE" ]] && echo "SSD streaming, expert cache $SSD_CACHE" || echo "full residency")"
 echo "  MTP     : $([[ "$MTP" == "1" ]] && { [[ "$MTP_EXACT" == "1" ]] && echo "on, exact sampling" || echo on; } || echo off)"
+echo "  SSE keepalive: $([[ "$SSE_KEEPALIVE" == "0" ]] && echo off || echo on)"
 echo "  KV disk : $([[ -n "$KV_DISK" ]] && echo "$KV_DISK (${KV_DISK_MB} MB)" || echo off)"
 
 args=(
@@ -166,5 +172,10 @@ if [[ -n "$KV_DISK" ]]; then
 fi
 [[ -n "$PREFILL_CHUNK" ]] && args+=( --prefill-chunk "$PREFILL_CHUNK" )
 [[ -n "$TRACE" ]] && args+=( --trace "$TRACE" )
+
+export DS4_SSE_KEEPALIVE="$SSE_KEEPALIVE"
+if ! grep -q DS4_SSE_KEEPALIVE "$DS4_DIR/ds4_server.c" 2>/dev/null; then
+  echo "WARNING: ds4 lacks patches/ds4/0001-sse-keepalive-switch.patch; wingman fails on long prompts." >&2
+fi
 
 exec "$DS4_SERVER" "${args[@]}" > >(tee -a "$LOG_FILE") 2>&1
