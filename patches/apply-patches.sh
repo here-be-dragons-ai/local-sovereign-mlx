@@ -12,6 +12,14 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-21: verified against mlx-vlm 0.8.6 (tag aaa362c) + main up to
+# 3786ac2 and mlx 0.33.0; installed is 220faa9 = main + the Apertus 1.5
+# commits (our fork). The same ten patches, all without fuzz; the upstream
+# suites pass in full with and without them (5670 passed, 45 skipped, none
+# failed). Upstream touched apc.py (0010/0016: RaggedKVCache), ar.py
+# (0010/0014), prompt_utils.py (0011) and dflash2.py (0041: #2674 greedy
+# override) -- no hunk overlap. ../docs/upstream-2026-12-21.md.
+#
 # STATE 2026-12-18: verified against mlx-vlm main @ ec9a754 (0.8.5 + 12
 # commits, no release) and mlx 0.33.0; installed is c70531e = main + the
 # Apertus 1.5 commits (our fork). The same ten patches, all without fuzz or

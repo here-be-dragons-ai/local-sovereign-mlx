@@ -56,7 +56,15 @@ WANT_QWEN=0; WANT_KOLIBRI=0
 [[ "$WANT_MODEL" == kolibri ]] || WANT_QWEN=1
 [[ "$WANT_MODEL" == qwen ]]    || WANT_KOLIBRI=1
 
-# Pinned state, VERIFIED as working on an M5 Pro / macOS 26 (2026-12-18).
+# Pinned state, VERIFIED as working on an M5 Pro / macOS 26 (2026-12-21).
+#
+# 2026-12-21: mlx-vlm 0.8.6 (tagged 2026-12-21 at aaa362c) plus three later
+# commits on main, among them #2674 (a DFlash2 drafter's candidate selector
+# now also runs under greedy decoding). The pin is 220faa9 on our fork, branch
+# apertus1p5-on-main-3786ac2 = main @ 3786ac2 + the same three Apertus 1.5
+# commits (no conflict). Reports "0.8.6". mlx stays 0.33.0. The ten patches
+# apply without fuzz; the upstream suites pass in full with and without them
+# (docs/upstream-2026-12-21.md).
 #
 # 2026-12-18: mlx 0.33.0 (released 2026-12-18) and mlx-vlm main @ ec9a754 (no
 # release after 0.8.5). The pin is c70531e on our fork, branch
@@ -257,7 +265,7 @@ WANT_QWEN=0; WANT_KOLIBRI=0
 PINS=(
   "mlx==0.33.0"
   "mlx-lm==0.31.3"
-  "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@c70531e73d30df369fd2f7a5fc4eba047ed335cc"
+  "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@220faa9edfaca0b5e05e899ebd300a1d06053ee5"
   "transformers==5.15.1"
   "numpy==2.5.2"
   "huggingface-hub==1.27.0"
@@ -403,9 +411,9 @@ def origin(pkg):
 
     A git install is invisible in the version string: main @ 548b09b
     reported "0.7.1", the SAME string as the PyPI 0.7.1 tag that loses exact
-    APC after the first short prompt (#2259), and our c70531e reports
-    "0.8.5" like the tag, which has no Apertus 1.5. Since 2026-12-18 mlx-vlm
-    SHOULD show "<- git c70531e"; a plain "0.8.5" is the tag, not the pin.
+    APC after the first short prompt (#2259), and our 220faa9 reports
+    "0.8.6" like the tag, which has no Apertus 1.5. Since 2026-12-21 mlx-vlm
+    SHOULD show "<- git 220faa9"; a plain "0.8.6" is the tag, not the pin.
     """
     try:
         dist = m.distribution(pkg)

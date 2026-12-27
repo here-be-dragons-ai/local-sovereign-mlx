@@ -89,13 +89,13 @@ self-test → patches → model + drafter → `~/.mlx-qwen38/{logs,apc}`
 
 Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 
-**Pinned, verified state (2026-12-18):** `mlx 0.33.0`, `mlx-lm 0.31.3`,
-**`mlx-vlm` main @ `ec9a754` + Apertus 1.5, @ `c70531e`** (reports `0.8.5`), `transformers 5.15.1`,
+**Pinned, verified state (2026-12-21):** `mlx 0.33.0`, `mlx-lm 0.31.3`,
+**`mlx-vlm` 0.8.6 + main @ `3786ac2` + Apertus 1.5, @ `220faa9`** (reports `0.8.6`), `transformers 5.15.1`,
 `numpy 2.5.2`, `huggingface-hub 1.27.0`, `pillow 12.3.0`, Python 3.12.
 
-> `c70531e` is upstream **`main` @ `ec9a754`** (the `v0.8.5` release plus 12 commits, no new release yet) plus the three Apertus 1.5 commits,
-> branch `apertus1p5-on-main-ec9a754` of our fork
-> [here-be-dragons-ai/mlx-vlm](https://github.com/here-be-dragons-ai/mlx-vlm/tree/apertus1p5-on-main-ec9a754)
+> `220faa9` is upstream **`main` @ `3786ac2`** (the `v0.8.6` release plus three commits, among them the DFlash2 greedy fix `#2674`) plus the three Apertus 1.5 commits,
+> branch `apertus1p5-on-main-3786ac2` of our fork
+> [here-be-dragons-ai/mlx-vlm](https://github.com/here-be-dragons-ai/mlx-vlm/tree/apertus1p5-on-main-3786ac2)
 > (upstream now lives at `Neywa-Labs/mlx-vlm`).
 > They touch only `models/apertus1p5/`, the `apertus` tool parser and one line
 > each in four shared files, so the Qwen3.8 and Kolibri path is the release's
@@ -139,14 +139,14 @@ Paths via env: `MLX_HOME` (default `~/src/mlx`), `MLX_MODELS`, `PYTHON_VERSION`.
 >
 > ```sh
 > uv pip install --python ~/src/mlx/.venv/bin/python "mlx==0.33.0" \
->   "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@c70531e73d30df369fd2f7a5fc4eba047ed335cc"
+>   "mlx-vlm @ git+https://github.com/here-be-dragons-ai/mlx-vlm@220faa9edfaca0b5e05e899ebd300a1d06053ee5"
 > ```
 >
 > Install both in **one** resolution (`install-prereqs.sh` does): a separate
 > git install lets uv reconsider `mlx`. And read the version with its origin:
-> the commit reports `0.8.5` exactly like the tag, so `install-prereqs.sh
-> --check` and the start banner append `(git c70531e)` -- a bare `0.8.5` is
-> the tag, without Apertus 1.5. Measured: [docs/upstream-2026-12-18.md](docs/upstream-2026-12-18.md).
+> the commit reports `0.8.6` exactly like the tag, so `install-prereqs.sh
+> --check` and the start banner append `(git 220faa9)` -- a bare `0.8.6` is
+> the tag, without Apertus 1.5. Measured: [docs/upstream-2026-12-21.md](docs/upstream-2026-12-21.md).
 >
 > **`0.7.1` stays the one release this setup cannot run.** It carries the APC
 > redesign `#2182` without its fix `#2262` (upstream issue **`#2259`**): one
@@ -641,6 +641,11 @@ Ten patches against `site-packages`, applied by `patches/apply-patches.sh`
 
 Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4.
 No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-21 (mlx-vlm `c70531e` -> `220faa9`, i.e. 0.8.6 + main @ `3786ac2`):
+
+- **Nothing in the patches.** All ten apply without fuzz; the upstream suites
+  pass in full with and without them. [docs/upstream-2026-12-21.md](docs/upstream-2026-12-21.md).
 
 What changed on 2026-12-18 (mlx-vlm `2bec808` -> `c70531e`, upstream `main` @ `ec9a754`; mlx 0.32.4 -> 0.33.0):
 
