@@ -12,6 +12,13 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-27: TWELVE patches, mlx-vlm still 220faa9. 0042 is new
+# (models/cache.py: a RotatingKVCache positioned past its contents, as the
+# DFlash 2 drafter leaves it after a prefix-cache hit). test_cache,
+# test_speculative and test_generate pass with it. 0043 is new
+# (server/openai.py: /v1/responses streams tool arguments as one delta when the
+# parser produced none); test_server and test_tool_streaming pass with it.
+#
 # STATE 2026-12-21: verified against mlx-vlm 0.8.6 (tag aaa362c) + main up to
 # 3786ac2 and mlx 0.33.0; installed is 220faa9 = main + the Apertus 1.5
 # commits (our fork). The same ten patches, all without fuzz; the upstream

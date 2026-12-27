@@ -1,0 +1,18 @@
+--- a/mlx_vlm/models/cache.py
++++ b/mlx_vlm/models/cache.py
+@@ -896,7 +896,14 @@
+         return self.keys, self.values
+ 
+     def update_and_fetch(self, keys, values):
+-        if keys.shape[2] == 1:
++        # Local patch 0042: a cache positioned past its contents. DFlash 2 sets
++        # the offset of its empty sliding cache to the prompt position
++        # (speculative/dflash.py, _position_draft_caches); growing in place
++        # would then size the buffer as max_size - offset, a negative number.
++        # Append instead. Never true for a cache filled from offset 0.
++        stored = 0 if self.keys is None else self.keys.shape[2]
++        positioned = stored < self.max_size and self.offset > stored
++        if keys.shape[2] == 1 and not positioned:
+             return self._update_in_place(keys, values)
+         return self._update_concat(keys, values)
+ 

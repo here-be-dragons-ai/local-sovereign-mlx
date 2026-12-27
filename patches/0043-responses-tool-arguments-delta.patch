@@ -1,0 +1,39 @@
+--- a/mlx_vlm/server/openai.py
++++ b/mlx_vlm/server/openai.py
+@@ -1355,6 +1355,7 @@
+                         gen_args.thinking_end_token,
+                     )
+                     function_item_ids = {}
++                    streamed_argument_items = set()  # local patch 0043
+ 
+                     def start_output_item(item):
+                         item_id = item["id"]
+@@ -1449,6 +1450,7 @@
+                             )
+                             arguments = delta["function"].get("arguments", "")
+                             if arguments:
++                                streamed_argument_items.add(item_id)
+                                 yield _response_sse_event(
+                                     "response.function_call_arguments.delta",
+                                     {
+@@ -1730,6 +1732,20 @@
+                             item["type"] == "function_call"
+                             and item["status"] != "incomplete"
+                         ):
++                            # Local patch 0043: a parser without incremental
++                            # arguments (atem) never sent a delta, and clients that
++                            # only collect deltas then see an empty call. Send the
++                            # whole arguments as one delta before the done event.
++                            if item["id"] not in streamed_argument_items:
++                                yield _response_sse_event(
++                                    "response.function_call_arguments.delta",
++                                    {
++                                        "type": "response.function_call_arguments.delta",
++                                        "item_id": item["id"],
++                                        "output_index": output_index,
++                                        "delta": item.get("arguments") or "{}",
++                                    },
++                                )
+                             yield _response_sse_event(
+                                 "response.function_call_arguments.done",
+                                 {

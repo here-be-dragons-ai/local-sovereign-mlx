@@ -9,10 +9,11 @@ API key, nothing leaves the machine.
 | **Qwen3.8-27B** (dense, 4 bit) | 15.0 GiB | 32 GB and up | 17.5–41.5 t/s | `./start-mlx_qwen3.8.sh` |
 | **Kolibri 1** (Aleph Alpha, 78B-A3.5B MoE, 3/6 bit) | 32.8 GiB | 48 GB | ~70 t/s | `./start-mlx_kolibri.sh` |
 | **Qwen4-35B-A3B** (MoE, text + image, 4 bit) | 19.2 GiB, plus an 11.9 GiB n-gram table read from disk | 48 GB | 49–55 t/s | `./start-mlx_qwen4.sh` |
+| **Muse Glimmer 1.5 30B** (Meta, dense, text + image + video, 4 bit) | 16.2 GiB, plus a 1.7 GiB drafter | 48 GB | not benchmarked yet | `./start-mlx_glimmer.sh` |
 | **Apertus 1.5 8B** (swiss-ai, text + image + audio, 8 bit) | 9.4 GB | 16 GB and up | 30–33 t/s | `./start-mlx_apertus.sh` |
 | **Apertus 1.5 70B** (swiss-ai, text, 3/6 bit with AWQ) | 30.4 GiB | 48 GB | ~8.7 t/s | `./start-mlx_apertus70b.sh` |
 
-Qwen3.8, Kolibri and Qwen4 serve on `127.0.0.1:8888`, Apertus on `:8890`,
+Qwen3.8, Kolibri, Qwen4 and Muse Glimmer serve on `127.0.0.1:8888`, Apertus on `:8890`,
 **one at a time** -- they do not fit into memory together. Most of this README
 is about Qwen3.8-27B, the setup's original and most-tuned model; Kolibri,
 Qwen4 and Apertus have their own sections ([Kolibri 1](#kolibri-1),
@@ -635,12 +636,29 @@ Time to first token is still to be measured on stable mains power.
 
 ## Patches
 
-Ten patches against `site-packages`, applied by `patches/apply-patches.sh`
+Twelve patches against `site-packages`, applied by `patches/apply-patches.sh`
 (idempotent, `--check` / `--revert`). **They vanish on every
 `pip install -U mlx-vlm`** -- run it again afterwards.
 
-Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4.
+Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4, one
+(`0042`) for every DFlash 2 drafter with a sliding window, one (`0043`) for
+streaming tool calls over `/v1/responses`.
 No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-27 (mlx-vlm unchanged, `220faa9`):
+
+- **`0042` is new.** With a DFlash 2 drafter, a follow-up turn of a prompt over
+  2047 tokens could fail with HTTP 500 "[full] Negative dimensions not
+  allowed": the drafter's empty sliding cache is set to the prompt position,
+  and a one-token update then computed a negative buffer size. Seen with Muse
+  Glimmer 1.5; the Qwen3.8 drafter has used the same code since 2026-12-21.
+  `test_cache`, `test_speculative` and `test_generate` pass with the patch.
+- **`0043` is new.** On `/v1/responses` with `stream: true`, tool-call arguments
+  that the parser cannot stream (Muse Glimmer's `atem` format) arrived only in
+  `function_call_arguments.done`. Clients that collect the deltas, such as the
+  Wingman gateway image of June 2026, saw a call without arguments. The server
+  now sends them as one delta before `done`. `test_server` and
+  `test_tool_streaming` pass with the patch.
 
 What changed on 2026-12-21 (mlx-vlm `c70531e` -> `220faa9`, i.e. 0.8.6 + main @ `3786ac2`):
 
@@ -940,6 +958,7 @@ clear the SSD tier, and only then touch `APC_ENTRIES` or `context_length`.
 | `start-mlx_kolibri.sh` | Kolibri 1 server start |
 | `chat-kolibri.sh` | Kolibri 1 terminal chat, no server |
 | `start-mlx_qwen4.sh` | Qwen4-35B-A3B server start; needs the checkpoint built by `convert-qwen4.py` |
+| `start-mlx_glimmer.sh` | Muse Glimmer 1.5 30B server start with its DFlash 2 drafter; download commands in the header |
 | `convert-qwen4.py` | Qwen4-35B-A3B bf16 release → 4-bit MLX checkpoint with external PLE table; `--other-bits 8` for the mixed 4/8-bit recipe, `--compat-view` for the reference view the quality tool loads |
 | `convert-kolibri.py` | Kolibri 1 FP8 release → mixed 3/6-bit MLX checkpoint |
 | `kolibri1/` | our Kolibri 1 model package (formerly patch `0050`), loaded by the conversion and quality tools in place of mlx-vlm's |
