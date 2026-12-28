@@ -1,14 +1,15 @@
 diff --git a/ds4_server.c b/ds4_server.c
-index 312fad4..347f95d 100644
+index 166810e..298af43 100644
 --- a/ds4_server.c
 +++ b/ds4_server.c
-@@ -12778,6 +12778,18 @@ static void log_tool_calls_summary(const char *ctx, const tool_calls *calls,
-     buf_free(&names);
+@@ -7085,8 +7085,22 @@ static bool sse_headers(int fd, bool enable_cors) {
+     return ok;
  }
  
-+/* Local patch (m532): DS4_SSE_KEEPALIVE=0 suppresses the ": prefill" SSE
-+ * comment lines. Some gateways (wingman) parse every line as JSON and fail on
-+ * them with "unexpected end of JSON input". Headers are still sent early. */
++/* Local patch (m532): DS4_SSE_KEEPALIVE=0 suppresses the SSE comment lines
++ * (": prefill" during prefill, ": keepalive" in idle Responses streams). Some
++ * gateways (wingman) parse every line as JSON and fail on them with
++ * "unexpected end of JSON input". Headers are still sent early. */
 +static bool sse_keepalive_enabled(void) {
 +    static int enabled = -1;
 +    if (enabled < 0) {
@@ -18,15 +19,9 @@ index 312fad4..347f95d 100644
 +    return enabled != 0;
 +}
 +
- static void server_progress_cb(void *ud, const char *event, int current, int total) {
-     server_prefill_progress *p = ud;
-     if (!p || !event || job_cancelled(p->request_job)) return;
-@@ -12801,7 +12813,7 @@ static void server_progress_cb(void *ud, const char *event, int current, int tot
-                 job_mark_cancelled(p->request_job);
-                 return;
-             }
--        } else if (now - p->last_keepalive >= 5.0) {
-+        } else if (now - p->last_keepalive >= 5.0 && sse_keepalive_enabled()) {
-             static const char ka[] = ": prefill\n\n";
-             if (send_all(p->fd, ka, sizeof(ka) - 1)) {
-                 p->last_keepalive = now;
+ /* SSE comments keep the HTTP body active without creating an event. */
+ static bool sse_keepalive(int fd, double *last_write, double now, const char *comment) {
++    if (!sse_keepalive_enabled()) return true;
+     if (now - *last_write < 5.0) return true;
+     if (!send_all(fd, comment, strlen(comment))) return false;
+     *last_write = now;

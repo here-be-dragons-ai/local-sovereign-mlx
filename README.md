@@ -965,7 +965,7 @@ clear the SSD tier, and only then touch `APC_ENTRIES` or `context_length`.
 | `start-mlx_qwen4.sh` | Qwen4-35B-A3B server start; needs the checkpoint built by `convert-qwen4.py` |
 | `start-mlx_glimmer.sh` | Muse Glimmer 1.5 30B server start with its DFlash 2 drafter; download commands in the header |
 | `start-ds4_mistral5-nano.sh` | Mistral 5 Nano server start on `ds4`, with SSD streaming of the experts |
-| `patches/ds4/0001-sse-keepalive-switch.patch` | lets `ds4-server` turn off its SSE keepalive comments, which break the Wingman gateway; apply with `patch -p1` in the ds4 checkout and rebuild (`apply-patches.sh` does not cover it) |
+| `patches/ds4/0001-sse-keepalive-switch.patch` | lets `ds4-server` turn off its SSE keepalive comments, which break the Wingman gateway; made against ds4 `f2593ef`, apply with `patch -p1` in the ds4 checkout and rebuild (`apply-patches.sh` does not cover it) |
 | `start-fermion_neutrino2.sh` | Neutrino-2 server start on Fermion's runtime |
 | `convert-qwen4.py` | Qwen4-35B-A3B bf16 release → 4-bit MLX checkpoint with external PLE table; `--other-bits 8` for the mixed 4/8-bit recipe, `--compat-view` for the reference view the quality tool loads |
 | `convert-kolibri.py` | Kolibri 1 FP8 release → mixed 3/6-bit MLX checkpoint |

@@ -8,9 +8,14 @@
 # Kolibri, Apertus); only one of them fits.
 #
 # ── ENGINE ──────────────────────────────────────────────────────────────────
-#   antirez/ds4 (DwarfStar), Metal build in ~/src/ds4 (main with the Mistral 5
-#   merge of 2026-12-18). Build: cd ~/src/ds4 && make -j12 ds4 ds4-server
+#   antirez/ds4 (DwarfStar), Metal build in ~/src/ds4: main @ f2593ef
+#   (2026-12-27) with patches/ds4/0001-sse-keepalive-switch.patch.
+#   Build: cd ~/src/ds4 && make -j12 ds4 ds4-server
 #   mlx-vlm and llama.cpp do not run this model.
+#   Every number in this header was measured with 3ac9b79 (2026-12-18).
+#   f2593ef carries upstream's Metal tuning for Mistral 5 (prefill, Nano MTP).
+#   It is not measured here because the checkpoint was not on disk on
+#   2026-12-28.
 #
 # ── CHECKPOINT ──────────────────────────────────────────────────────────────
 #   antirez/mistral-5-nano-gguf, target "mistral5-nano-compact":
@@ -62,7 +67,8 @@
 # ── REASONING AND SAMPLING (ds4 docs/MODELS.md) ─────────────────────────────
 #   Reasoning effort defaults to high. The model reasons in English before it
 #   answers, also for German prompts. Sampling defaults: temperature 1,
-#   top-p 1, min-p 0.005.
+#   top-p 1, min-p 0.05 (0.005 up to 3ac9b79; ds4 raised it on 2026-12-19
+#   to reduce stray words in other languages).
 # ─────────────────────────────────────────────────────────────────────────────
 
 set -euo pipefail
@@ -92,10 +98,13 @@ SSD_CACHE="${SSD_CACHE-16GB}"
 # prefill of the shared prefix.
 KV_DISK="${KV_DISK:-$STATE_DIR/kv}"
 KV_DISK_MB="${KV_DISK_MB:-8192}"
-# ": prefill" SSE comment lines every 5 s during long prefills. The wingman
-# gateway fails on them ("400 unexpected end of JSON input" after ~15 s), so
-# they are off by default. Needs patches/ds4/0001-sse-keepalive-switch.patch;
-# an unpatched ds4-server ignores the variable and keeps sending them.
+# SSE comment lines every 5 s: ": prefill" during long prefills and, new
+# after ds4 3ac9b79, ": keepalive" in Responses streams that stay idle (hidden
+# reasoning, buffered tool calls). The wingman gateway fails on comment lines
+# ("400 unexpected end of JSON input" after ~15 s), so they are off by
+# default. Needs patches/ds4/0001-sse-keepalive-switch.patch; an unpatched
+# ds4-server ignores the variable and keeps sending them. With 0, ds4 no
+# longer learns from these writes that a client has gone away.
 SSE_KEEPALIVE="${SSE_KEEPALIVE:-0}"
 TRACE="${TRACE:-}"                # file path = log prompts, cache decisions, output
 
