@@ -12,6 +12,12 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-28: the same twelve patches on mlx-vlm 220faa9, verified again
+# on a local build of mlx main @ 5cb41f97 (0.34.0.dev20261228): the upstream
+# suites pass with and without them (5670 passed, 45 skipped), as on mlx
+# 0.33.0. A dry run against mlx-vlm main @ d2fb697a (+ Apertus 1.5) applies
+# all twelve without fuzz or offset. ../docs/upstream-2026-12-28.md.
+#
 # STATE 2026-12-27: TWELVE patches, mlx-vlm still 220faa9. 0042 is new
 # (models/cache.py: a RotatingKVCache positioned past its contents, as the
 # DFlash 2 drafter leaves it after a prefix-cache hit). test_cache,

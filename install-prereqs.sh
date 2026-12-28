@@ -58,6 +58,12 @@ WANT_QWEN=0; WANT_KOLIBRI=0
 
 # Pinned state, VERIFIED as working on an M5 Pro / macOS 26 (2026-12-21).
 #
+# 2026-12-28: no release since 2026-12-21. This machine runs a local build of
+# mlx main @ 5cb41f97 (reports "0.34.0.dev20261228+5cb41f97"), installed by
+# hand over the pinned wheel. PINS stays at the released 0.33.0, so a run of
+# this script puts 0.33.0 back. mlx-vlm is unchanged (220faa9, twelve
+# patches). Build, checks and rollback: docs/upstream-2026-12-28.md.
+#
 # 2026-12-21: mlx-vlm 0.8.6 (tagged 2026-12-21 at aaa362c) plus three later
 # commits on main, among them #2674 (a DFlash2 drafter's candidate selector
 # now also runs under greedy decoding). The pin is 220faa9 on our fork, branch
