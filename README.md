@@ -641,14 +641,26 @@ Time to first token is still to be measured on stable mains power.
 
 ## Patches
 
-Thirteen patches against `site-packages`, applied by `patches/apply-patches.sh`
+Fourteen patches against `site-packages`, applied by `patches/apply-patches.sh`
 (idempotent, `--check` / `--revert`). **They vanish on every
 `pip install -U mlx-vlm`** -- run it again afterwards.
 
 Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4, one
 (`0042`) for every DFlash 2 drafter with a sliding window, one (`0043`) for
-streaming tool calls over `/v1/responses`, one (`0044`) for Muse Glimmer.
+streaming tool calls over `/v1/responses`, one (`0044`) for Muse Glimmer, one
+(`0045`) for structured output on servers with a drafter.
 No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-30 (mlx-vlm unchanged, `220faa9`):
+
+- **`0045` is new.** With a drafter loaded, mlx-vlm rejected every request that
+  asked for JSON output (`response_format`, or `text.format` on
+  `/v1/responses`): "Structured response_format is not supported with
+  speculative decoding". Such requests now decode without the drafter; all
+  others keep it. For Muse Glimmer the JSON grammar starts only after the
+  header of the answer channel (`to=user<|message|>`), because the model
+  writes its reasoning and that header first. `test_server`,
+  `test_tool_streaming` and `test_generate` pass with the patch.
 
 What changed on 2026-12-29 (mlx-vlm unchanged, `220faa9`):
 

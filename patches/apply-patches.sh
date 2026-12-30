@@ -12,6 +12,11 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-30: FOURTEEN patches, mlx-vlm still 220faa9. 0045 is new
+# (server/generation.py, structured.py: requests with a structured
+# response_format decode without the drafter instead of failing). test_server,
+# test_tool_streaming and test_generate pass with it.
+#
 # STATE 2026-12-29: THIRTEEN patches, mlx-vlm still 220faa9. 0044 is new
 # (models/muse_glimmer/language.py: verification of drafted blocks reaches
 # mlx's split attention kernel beyond 2048 keys).

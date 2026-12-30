@@ -19,6 +19,9 @@
 #   (image of June 2026): without it the gateway passes on empty arguments.
 #   Local patch 0044 is optional: it shortens the verification of drafted
 #   blocks beyond 2048 tokens of context.
+#   Local patch 0045 is needed for JSON output (response_format, text.format)
+#   with the drafter: without it the server rejects those requests. They
+#   decode without the drafter and still reason first.
 #
 # ── CHECKPOINT ──────────────────────────────────────────────────────────────
 #   Meta trained the model for 4-bit use (quantization-aware distillation) and

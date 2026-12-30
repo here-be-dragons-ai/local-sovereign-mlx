@@ -1,0 +1,161 @@
+--- a/mlx_vlm/server/generation.py
++++ b/mlx_vlm/server/generation.py
+@@ -50,7 +50,7 @@
+     top_p_sampling,
+ )
+ from ..speculative.utils import speculative_stats_since, speculative_stats_snapshot
+-from ..structured import ThinkingAwareLogitsProcessor
++from ..structured import AnswerChannelLogitsProcessor, ThinkingAwareLogitsProcessor
+ from ..tokenizer_utils import _ServerTokenStreamer, make_streaming_detokenizer
+ from ..utils import (
+     ThinkingBudgetCriteria,
+@@ -1356,10 +1356,6 @@
+             )
+         ):
+             raise ValueError("This diffusion model does not expose resumable blocks.")
+-        if self.draft_model is not None and args.logits_processors is not None:
+-            raise ValueError(
+-                "Structured response_format is not supported with speculative decoding."
+-            )
+         rqueue: Queue = Queue()
+         request_started_at = time.perf_counter()
+ 
+@@ -1779,7 +1775,16 @@
+                 input_ids is not None
+                 and self._prompt_thinking_already_closed(args, input_ids)
+             )
+-            if args.enable_thinking and not already_closed:
++            model_config = getattr(getattr(self, "model", None), "config", None)
++            if getattr(model_config, "model_type", None) == "muse_glimmer":
++                # Local patch 0045: see AnswerChannelLogitsProcessor.
++                request_processors = [
++                    AnswerChannelLogitsProcessor(
++                        processor, self.tokenizer, "to=user<|message|>"
++                    )
++                    for processor in request_processors
++                ]
++            elif args.enable_thinking and not already_closed:
+                 request_processors = self._wrap_processors_until_thinking_done(
+                     args, request_processors
+                 )
+@@ -1988,7 +1993,10 @@
+                 if runtime.distributed_worker is not None:
+                     runtime.distributed_worker.generator_drained(self)
+ 
+-    def _new_batch(self, args):
++    def _new_batch(self, args, structured=False):
++        # Local patch 0045: the speculative rounds cannot apply a grammar, so
++        # requests with a structured response_format decode without the drafter.
++        draft_model = None if structured else self.draft_model
+         return BatchGenerator(
+             self.model.language_model,
+             self.processor,
+@@ -2007,8 +2015,8 @@
+             stream=mx.default_stream(mx.default_device()),
+             manage_wired_limit=False,
+             apc_manager=self.apc_manager,
+-            draft_model=self.draft_model,
+-            draft_kind=self.draft_kind,
++            draft_model=draft_model,
++            draft_kind=self.draft_kind if draft_model is not None else None,
+             draft_block_size=self._effective_draft_block_size(),
+             greedy_sampling=args.temperature == 0,
+             prefill_step_size=self._effective_prefill_step_size(),
+@@ -2022,7 +2030,9 @@
+         images = request.images
+         log_state = self._log_prefill_started(request, backend="continuous_batching")
+         if batch_gen is None:
+-            batch_gen = self._new_batch(args)
++            batch_gen = self._new_batch(
++                args, structured=args.logits_processors is not None
++            )
+ 
+         # Vision encoder runs on the GPU thread; text tokenization
+         # already happened on the caller thread.
+@@ -2087,7 +2097,7 @@
+             "cached_tokens": 0,
+             "spec_snapshot": (
+                 speculative_stats_snapshot(self.draft_model)
+-                if self.draft_model is not None
++                if self.draft_model is not None and args.logits_processors is None
+                 else None
+             ),
+             **log_state,
+@@ -2099,6 +2109,9 @@
+         """Only combine requests with compatible sampling and output settings."""
+         args = request.args
+         key = tuple(getattr(args, name) for name in _BATCH_SETTINGS)
++        # Local patch 0045: structured requests get a group without the drafter.
++        # Kept directly after the settings; continuations read it from there.
++        key += (args.logits_processors is not None,)
+         # DFlash and MTP own extractable per-row state. Other speculative iterators
+         # still require a dedicated group to retain their generator closure.
+         if (
+@@ -2189,7 +2202,9 @@
+                     # Recreate the compatible engine from its sampling settings.
+                     # A dedicated speculative group can also have a session ID suffix.
+                     args = GenerationArguments(**dict(zip(_BATCH_SETTINGS, key)))
+-                    engine = self._new_batch(args)
++                    engine = self._new_batch(
++                        args, structured=key[len(_BATCH_SETTINGS)]
++                    )
+                     groups[key] = (engine, active)
+                 manager = getattr(engine, "apc_manager", None)
+                 if manager is not None and decisions is None:
+--- a/mlx_vlm/structured.py
++++ b/mlx_vlm/structured.py
+@@ -255,8 +255,54 @@
+             return self.processor(input_ids, logits)
+ 
+         return logits
++
++
++class AnswerChannelLogitsProcessor:
++    """Delay a logits processor until the model opens its answer channel.
++
++    Local patch 0045. Muse Glimmer writes a channel header before every message
++    and always reasons first. A grammar active from the first token would forbid
++    the header, and the response parser drops text that has none. The wrapped
++    processor starts with the token after ``marker``.
++    """
++
++    _WINDOW = 8
++
++    def __init__(self, processor, tokenizer, marker: str) -> None:
++        self.processor = processor
++        self.tokenizer = tokenizer
++        self.marker = marker
++        self.marker_end_id = tokenizer.encode(marker, add_special_tokens=False)[-1]
++        self._active = False
++        self._recent: list[int] = []
++
++    def clone(self) -> "AnswerChannelLogitsProcessor":
++        return AnswerChannelLogitsProcessor(
++            self.processor.clone(), self.tokenizer, self.marker
++        )
+ 
++    def reset(self):
++        self._active = False
++        self._recent = []
++        self.processor.reset()
+ 
++    def process_last_token(self, last_token: int, logits: mx.array) -> mx.array:
++        if not self._active:
++            self._recent = [*self._recent, last_token][-self._WINDOW :]
++            if last_token != self.marker_end_id:
++                return logits
++            # Compare text: the header can be split into tokens in several ways.
++            text = self.tokenizer.decode(self._recent, skip_special_tokens=False)
++            if not text.endswith(self.marker):
++                return logits
++            self._active = True
++        return self.processor.process_last_token(last_token, logits)
++
++    def __call__(self, input_ids: mx.array, logits: mx.array) -> mx.array:
++        last_token = int(input_ids.reshape(-1)[-1].item())
++        return self.process_last_token(last_token, logits)
++
++
+ def _serialize_schema(schema: str | dict[str, Any]) -> str:
+     if isinstance(schema, str):
+         return schema
