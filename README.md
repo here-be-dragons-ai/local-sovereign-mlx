@@ -641,14 +641,21 @@ Time to first token is still to be measured on stable mains power.
 
 ## Patches
 
-Twelve patches against `site-packages`, applied by `patches/apply-patches.sh`
+Thirteen patches against `site-packages`, applied by `patches/apply-patches.sh`
 (idempotent, `--check` / `--revert`). **They vanish on every
 `pip install -U mlx-vlm`** -- run it again afterwards.
 
 Eight are **local work** for Qwen3.8-27B, two (`0052`, `0053`) for Qwen4, one
 (`0042`) for every DFlash 2 drafter with a sliding window, one (`0043`) for
-streaming tool calls over `/v1/responses`.
+streaming tool calls over `/v1/responses`, one (`0044`) for Muse Glimmer.
 No open foreign PR is carried since 2026-10-29.
+
+What changed on 2026-12-29 (mlx-vlm unchanged, `220faa9`):
+
+- **`0044` is new.** Beyond 2048 tokens of context, Muse Glimmer verified
+  drafted blocks with an array mask, which excludes mlx's split attention
+  kernel for short queries. The full-attention layers now pass the `"causal"`
+  mask on and reach that kernel. The effect on speed has not been measured.
 
 What changed on 2026-12-27 (mlx-vlm unchanged, `220faa9`):
 

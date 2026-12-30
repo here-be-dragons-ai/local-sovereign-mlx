@@ -17,6 +17,8 @@
 #   ./patches/apply-patches.sh after every reinstall of mlx-vlm.
 #   Local patch 0043 is needed for tool calls through the Wingman gateway
 #   (image of June 2026): without it the gateway passes on empty arguments.
+#   Local patch 0044 is optional: it shortens the verification of drafted
+#   blocks beyond 2048 tokens of context.
 #
 # ── CHECKPOINT ──────────────────────────────────────────────────────────────
 #   Meta trained the model for 4-bit use (quantization-aware distillation) and
@@ -73,11 +75,30 @@ VISION_CACHE="${VISION_CACHE:-2}"
 LOG_PROGRESS="${LOG_PROGRESS:-10}"
 KV_BITS="${KV_BITS:-}"            # empty = 16 bit; the cache is small anyway
 # Speculative decoding with Meta's DFlash 2 drafter. ENABLE_SPEC_DECODE=0 turns
-# it off. DRAFT_BLOCK_SIZE empty = mlx-vlm's runtime default (5; the checkpoint
-# allows 16). Third-party oMLX measurements favour 8; not measured here.
+# it off.
+# DRAFT_BLOCK_SIZE counts the last accepted token plus the drafted ones.
+# mlx-vlm treats it as a ceiling only: its adaptive rule falls back to 3
+# whenever fewer than 2 drafted tokens per round are accepted. For this model
+# extra rows are cheap, so DRAFT_BLOCK_FIXED=1 switches the rule off. A fixed 6
+# was 10-36 % faster than the adaptive default in all eight cases (2026-12-29,
+# one run each, 1k to 40k context); 8 was faster still up to 12k but slower at
+# 40k. Do not go above 8: the verifier then needs a second full pass.
+# Rollback: DRAFT_BLOCK_FIXED=0 DRAFT_BLOCK_SIZE=
 ENABLE_SPEC_DECODE="${ENABLE_SPEC_DECODE:-1}"
 DRAFT_MODEL="${DRAFT_MODEL:-$MODELS_ROOT/Muse-Glimmer-1.5-30B-DFlash2-4bit}"
-DRAFT_BLOCK_SIZE="${DRAFT_BLOCK_SIZE:-}"
+DRAFT_BLOCK_SIZE="${DRAFT_BLOCK_SIZE-6}"
+DRAFT_BLOCK_FIXED="${DRAFT_BLOCK_FIXED:-1}"
+# At temperature > 0 mlx-vlm draws the draft at random, independently of the
+# target's draw. 1 = propose the most likely candidate instead. The target
+# still samples every emitted token, so the distribution does not change.
+# 4-9 % fewer rounds at temperature 1.0 (four prompts). Rollback: 0
+DRAFT_ARGMAX="${DRAFT_ARGMAX:-1}"
+# Prefill with activations quantized to 8 bit (mlx's opt-in
+# MLX_ENABLE_INT8_QMM; decoding is unaffected). Upstream reports 1.21x for the
+# matmul on an M5 Pro, but leaves it off by default because of the added error,
+# which "can be as large as the error of 8-bit weights". Neither speed nor
+# quality has been measured here. Rollback: INT8_PREFILL=0
+INT8_PREFILL="${INT8_PREFILL:-1}"
 [[ "$ENABLE_SPEC_DECODE" == "0" ]] && DRAFT_MODEL=""
 _MEM_PROBE_INTERVAL="${MEM_PROBE_INTERVAL:-5}"
 # Cap mlx's cache of freed buffers, which is wired memory (see Qwen3.8 script).
@@ -86,7 +107,13 @@ MLX_CACHE_LIMIT_GB="${MLX_CACHE_LIMIT_GB-2}"
 # APC (prefix cache): follow-up turns reuse the history they share.
 ENABLE_APC="${ENABLE_APC:-1}"
 APC_ENTRIES="${APC_ENTRIES:-4}"
-APC_DISK="${APC_DISK:-$STATE_DIR/apc}"
+# The int8 prefill computes slightly different KV contents, so each mode has its
+# own directory.
+if [[ "$INT8_PREFILL" == "1" ]]; then
+  APC_DISK="${APC_DISK:-$STATE_DIR/apc-int8}"
+else
+  APC_DISK="${APC_DISK:-$STATE_DIR/apc}"
+fi
 APC_DISK_MAX_GB="${APC_DISK_MAX_GB:-10}"
 APC_MIN_FREE_RAM_GB="${APC_MIN_FREE_RAM_GB:-3.0}"
 # Local patch 0016: budget APC admission against the Metal working set, not
@@ -170,7 +197,8 @@ echo "  wired   : ${_WIRED_MB} MB · prefill step $PREFILL_STEP · seqs $MAX_NUM
 echo "  thinking: always on; effort per request low|medium|high|xhigh, default xhigh"
 echo "  MLX cache: ${MLX_CACHE_LIMIT_GB:-mlx default} GiB · APC system-RAM probe $([[ "$APC_SYSTEM_RAM" == "0" ]] && echo off || echo on)"
 echo "  APC     : $([[ "$ENABLE_APC" == "1" ]] && echo "on, $APC_ENTRIES entries, disk $APC_DISK (${APC_DISK_MAX_GB} GB)" || echo off)"
-echo "  drafter : ${DRAFT_MODEL:-none}${DRAFT_MODEL:+ (dflash, block ${DRAFT_BLOCK_SIZE:-default})}"
+echo "  drafter : ${DRAFT_MODEL:-none}${DRAFT_MODEL:+ (dflash, block ${DRAFT_BLOCK_SIZE:-default}, fixed $DRAFT_BLOCK_FIXED, argmax $DRAFT_ARGMAX)}"
+echo "  prefill : int8 activations $([[ "$INT8_PREFILL" == "1" ]] && echo on || echo off)"
 echo "  warmup  : $([[ "$WARMUP" == "1" ]] && echo "on, ~$WARMUP_TOKENS tokens after start" || echo off)"
 
 args=(
@@ -294,6 +322,18 @@ if _cl != "":
 if _iv > 0:
     threading.Thread(target=_sample, args=(_iv, _working_set()), daemon=True).start()
 
+if os.environ.get("GLIMMER_DRAFT_BLOCK_FIXED") == "1":
+    from mlx_vlm.speculative.drafters.dflash2.dflash2 import DFlash2DraftModel
+    DFlash2DraftModel.prefer_requested_block_size = True
+
+if os.environ.get("GLIMMER_DRAFT_ARGMAX") == "1":
+    # Without this method the candidate selector falls back to argmax.
+    from mlx_vlm.server import generation as _generation
+    if hasattr(_generation._PositionedTargetSampler, "sample_proposal"):
+        del _generation._PositionedTargetSampler.sample_proposal
+    else:
+        print("WARNING: sample_proposal is gone, DRAFT_ARGMAX has no effect", flush=True)
+
 sys.argv[0] = "mlx_vlm.server"
 runpy.run_module("mlx_vlm.server", run_name="__main__")
 PY
@@ -301,4 +341,8 @@ PY
 
 export MEM_PROBE_INTERVAL="$_MEM_PROBE_INTERVAL"
 export MLX_CACHE_LIMIT_GB
+# Exported in both directions, so an inherited value cannot win.
+export GLIMMER_DRAFT_BLOCK_FIXED="$DRAFT_BLOCK_FIXED"
+export GLIMMER_DRAFT_ARGMAX="$DRAFT_ARGMAX"
+export MLX_ENABLE_INT8_QMM="$INT8_PREFILL"
 exec "$VENV_PY" -c "$_BOOT" "${args[@]}" > >(tee -a "$LOG_FILE") 2>&1

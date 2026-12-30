@@ -1,0 +1,15 @@
+--- a/mlx_vlm/models/muse_glimmer/language.py
++++ b/mlx_vlm/models/muse_glimmer/language.py
+@@ -104,6 +104,12 @@
+ def _verify_attention(q, k, v, scale, mask):
+     """Keep short verification blocks on fused Metal attention for 16:1 GQA."""
+     batch, heads, length, dim = q.shape
++    # Local patch 0044: with the "causal" string mlx takes its split kernel
++    # (up to 8 tokens at 16:1), which reads keys and values once per KV head.
++    # An array mask rules that kernel out, and the loop below needs several
++    # calls per layer. The sliding layers still arrive with an array mask.
++    if isinstance(mask, str) and mask == "causal":
++        return mx.fast.scaled_dot_product_attention(q, k, v, scale=scale, mask=mask)
+     if isinstance(mask, str):
+         mask = create_causal_mask(length, offset=k.shape[2] - length)
+     # Adjacent heads share a KV head. Fold eight into the query axis and

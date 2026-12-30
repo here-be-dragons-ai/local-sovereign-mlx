@@ -12,6 +12,10 @@
 #
 # venv Python via env:  MLX_VENV_PY=/path/to/.venv/bin/python ./apply-patches.sh
 #
+# STATE 2026-12-29: THIRTEEN patches, mlx-vlm still 220faa9. 0044 is new
+# (models/muse_glimmer/language.py: verification of drafted blocks reaches
+# mlx's split attention kernel beyond 2048 keys).
+#
 # STATE 2026-12-28: the same twelve patches on mlx-vlm 220faa9, verified again
 # on a local build of mlx main @ 5cb41f97 (0.34.0.dev20261228): the upstream
 # suites pass with and without them (5670 passed, 45 skipped), as on mlx
